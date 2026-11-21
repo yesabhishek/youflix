@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 100" role="img" aria-label="Youflix">
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff5a63"/><stop offset=".14" stop-color="#f5222d"/>
+      <stop offset=".6" stop-color="#dc0a15"/><stop offset="1" stop-color="#a3060e"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b80a13"/><stop offset="1" stop-color="#6a0207"/>
+    </linearGradient>
+    <path id="y" d="M0 0H20L26 31L32 0H52L35 57V100H17V57Z"/>
+  </defs>
+  <use href="#y" fill="url(#face)"/>
+  <path d="M32 0H52L35 57L26 31Z" fill="url(#fold)"/>
+</svg>

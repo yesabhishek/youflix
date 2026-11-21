@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Youflix preview harness</title>
+  <link rel="stylesheet" href="/src/styles/youflix.css">
+  <style>body { margin: 0; background: #0f0f0f; }</style>
+  <script>
+  // ---- Mock chrome.storage (in memory; ?keep persists across reloads) ----
+  (() => {
+    const KEY = 'yf_mock_storage';
+    const keep = new URLSearchParams(location.search).has('keep');
+    const mem = keep ? JSON.parse(localStorage.getItem(KEY) || '{}') : {};
+    const listeners = [];
+    const persist = () => { if (keep) localStorage.setItem(KEY, JSON.stringify(mem)); };
+    const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+    const pickKeys = (keys) => (keys == null ? Object.keys(mem) : typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys));
+    window.chrome = {
+      runtime: { id: 'dev' },
+      storage: {
+        local: {
+          async get(keys) { const o = {}; pickKeys(keys).forEach((k) => { if (k in mem) o[k] = clone(mem[k]); }); return o; },
+          async set(obj) {
+            const changes = {};
+            for (const k in obj) { changes[k] = { oldValue: mem[k], newValue: clone(obj[k]) }; mem[k] = clone(obj[k]); }
+            persist(); listeners.forEach((l) => l(changes, 'local'));
+          },
+          async remove(keys) {
+            const changes = {};
+            [].concat(keys).forEach((k) => { if (k in mem) { changes[k] = { oldValue: mem[k] }; delete mem[k]; } });
+            persist(); listeners.forEach((l) => l(changes, 'local'));
+          },
+        },
+        onChanged: { addListener: (fn) => listeners.push(fn) },
+      },
+    };
+    window.__mockStorage = mem;
+  })();
+
+  // ---- Mock bridge: answers InnerTube calls with saved real responses ----
+  (() => {
+    const cache = {};
+    const fx = (f) => (cache[f] ||= fetch(`/dev/fixtures/${f}`).then((r) => r.json()));
+    const HUB = { 'UC-9-kyTW8ZkZNDHQJ6FgpwQ': 'hub_music.json', UCOpNcN46UbXVtpKMrmU4Abg: 'hub_gaming.json', 'UCEgdi0XIXXZ-qJOFPf4JSKw': 'hub_sports.json', 'UCtFRv9O2AHqOZjjynzrv-xg': 'hub_learning.json', UCYfdidRxbB8Qhf0Nx7ioOYw: 'hub_learning.json' };
+    async function music(body) {
+      const id = body.browseId || '';
+      if (id === 'FEmusic_home') return fx('m_home.json');
+      if (id === 'FEmusic_charts') return fx(((body.formData || {}).selectedValues || [])[0] === 'US' ? 'm_charts_us.json' : 'm_charts_zz.json');
+      if (id === 'FEmusic_new_releases') return fx('m_new.json');
+      if (id === 'FEmusic_moods_and_genres') return fx('m_moods.json');
+      if (id === 'FEmusic_moods_and_genres_category') return fx('m_mood.json');
+      if (id.startsWith('MPREb')) return fx('m_album.json');
+      if (id.startsWith('VLPL')) return fx('m_chart_pl.json');
+      if (id.startsWith('VL')) return fx('m_playlist.json');
+      return {};
+    }
+    async function innertube(endpoint, body, client) {
+      await new Promise((r) => setTimeout(r, 150 + Math.random() * 250));
+      if (client === 'WEB_REMIX') return music(body);
+      if (body.continuation) return {};
+      if (endpoint === 'next') return fx('next.json');
+      if (endpoint === 'search') return fx(/space|documentary/i.test(body.query) ? 'search2.json' : 'search.json');
+      if (endpoint === 'guide') {
+        const n = await fx('next.json');
+        const s = await fx('search2.json');
+        const lock = [];
+        (function walk(o) { if (!o || typeof o !== 'object') return; for (const k in o) { if (k === 'videoRenderer' || k === 'lockupViewModel') lock.push(o[k]); else walk(o[k]); } })({ n, s });
+        const seen = new Set();
+        const entries = [];
+        for (const r of lock) {
+          const run = r.ownerText && r.ownerText.runs && r.ownerText.runs[0];
+          const id = run && run.navigationEndpoint && run.navigationEndpoint.browseEndpoint && run.navigationEndpoint.browseEndpoint.browseId;
+          const thumb = r.channelThumbnailSupportedRenderers && r.channelThumbnailSupportedRenderers.channelThumbnailWithLinkRenderer.thumbnail;
+          if (!id || seen.has(id) || !thumb) continue;
+          seen.add(id);
+          entries.push({ guideEntryRenderer: { navigationEndpoint: { browseEndpoint: { browseId: id } }, formattedTitle: { simpleText: run.text }, thumbnail: thumb, presentationStyle: entries.length % 3 === 0 ? 'GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT' : '' } });
+        }
+        return { items: [{ guideSubscriptionsSectionRenderer: { items: entries } }] };
+      }
+      const id = body.browseId;
+      if (id === 'FEwhat_to_watch') return { a: await fx('hub_learning.json'), b: await fx('search2.json'), c: await fx('hub_gaming.json') };
+      if (id === 'FEsubscriptions') return { a: (await fx('next.json')).contents.twoColumnWatchNextResults.secondaryResults, b: await fx('search2.json') };
+      if (id === 'FEhistory') return fx('search.json');
+      if (id === 'VLLL') return fx('search2.json');
+      if (id === 'VLWL') return fx('hub_sports.json');
+      if (HUB[id]) return fx(HUB[id]);
+      if (/^UC/.test(id)) return fx('channel.json');
+      return {};
+    }
+    let port = null;
+    window.addEventListener('message', (e) => {
+      if (port || e.source !== window || !e.data || e.data.__yf !== 'hello' || !e.ports[0]) return;
+      port = e.ports[0];
+      port.onmessage = (ev) => handle(ev.data);
+      port.postMessage({ ack: true });
+    });
+    async function handle({ id, op, args }) {
+      let reply;
+      try {
+        let data = null;
+        if (op === 'innertube') data = JSON.stringify(await innertube(args.endpoint, args.body || {}, args.client));
+        else if (op === 'config') data = { gl: 'IN', hl: 'en', loggedIn: false };
+        else if (op === 'navigate') { window.__navigatedTo = args.url; console.log('[mock] navigate', args.url); data = true; }
+        reply = { id, ok: true, data };
+      } catch (err) { reply = { id, ok: false, error: String(err) }; }
+      port.postMessage(reply);
+    }
+  })();
+  </script>
+  <script src="/src/content/util.js"></script>
+  <script src="/src/content/store.js"></script>
+  <script src="/src/content/api.js"></script>
+  <script src="/src/content/engine.js"></script>
+  <script>
+  // Seed some watch progress so Continue Watching has content.
+  (async () => {
+    const s = await fetch('/dev/fixtures/search.json').then((r) => r.json());
+    const s2 = await fetch('/dev/fixtures/search2.json').then((r) => r.json());
+    const a = YF.api.extract(s).items, b = YF.api.extract(s2).items;
+    const now = Date.now();
+    const progress = {};
+    [[a[0], 0.42], [b[0], 0.18], [a[2], 0.71], [b[1], 0.97], [a[3], 0.55]].forEach(([v, f], i) => {
+      progress[v.id] = { id: v.id, title: v.title, channel: v.channel, channelId: v.channelId, thumb: v.thumb, t: Math.floor(v.duration * f), d: v.duration, at: now - i * 3600e3 };
+    });
+    if (!window.__mockStorage.yf_progress) await chrome.storage.local.set({ yf_progress: progress });
+  })();
+  </script>
+  <script src="/src/content/ui.js"></script>
+  <script src="/src/content/pages.js"></script>
+  <script src="/src/content/watch.js"></script>
+  <script src="/src/content/music.js"></script>
+  <script src="/src/content/cinema.js"></script>
+  <script src="/src/content/app.js"></script>
+</head>
+<body></body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Youflix promo tile</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: grid; place-items: center; overflow: hidden; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff;
+    background: radial-gradient(120% 90% at 50% -10%, #5a0810 0%, #1a0a0b 45%, #0e0e0e 100%); }
+  .wrap { display: flex; flex-direction: column; align-items: center; gap: 2.6vh; text-align: center; }
+  img { height: 16vh; filter: drop-shadow(0 6px 22px rgba(229, 9, 20, .35)); }
+  p { margin: 0; font-size: 5.4vh; font-weight: 600; color: #e0e0e0; letter-spacing: .01em; }
+  p b { color: #fff; }
+  .pills { display: flex; gap: 1.4vh; }
+  .pills span { font-size: 3.6vh; font-weight: 700; padding: .9vh 2vh; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); color: #ddd; }
+  .wide .wrap { flex-direction: row; gap: 6vw; text-align: left; align-items: center; }
+  .wide img { height: 22vh; }
+  .wide p { font-size: 6vh; max-width: 40vw; }
+  .wide .col { display: flex; flex-direction: column; gap: 3vh; }
+</style></head>
+<body>
+  <div class="wrap">
+    <img src="/src/brand/wordmark.svg" alt="Youflix">
+    <div class="col">
+      <p><b>A calmer, cinematic YouTube.</b></p>
+      <div class="pills"><span>No Shorts</span><span>Cinema player</span><span>Music charts</span></div>
+    </div>
+  </div>
+  <script>if (innerWidth / innerHeight > 2.2) document.body.classList.add('wide');</script>
+</body></html>

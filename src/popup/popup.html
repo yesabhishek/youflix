@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Youflix</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img class="logo" src="../brand/wordmark.svg" alt="Youflix">
+    <label class="switch big" title="Turn Youflix on or off (Alt+Shift+Y)">
+      <input type="checkbox" id="enabled">
+      <span></span>
+    </label>
+  </header>
+  <p class="status" id="status">Youflix is on</p>
+
+  <section class="settings">
+    <label class="row">
+      <span><b>Cinema player</b><small>Full-window, Netflix-style player. Pinch to change speed (up to 16×), hold to double it</small></span>
+      <span class="switch"><input type="checkbox" data-key="cinema"><span></span></span>
+    </label>
+    <label class="row">
+      <span><b>Billboard previews</b><small>Muted preview on the big hero video</small></span>
+      <span class="switch"><input type="checkbox" data-key="heroPreview"><span></span></span>
+    </label>
+    <label class="row">
+      <span><b>Focus mode on videos</b><small>Ranked "More Like This" instead of YouTube's sidebar and end-screen wall</small></span>
+      <span class="switch"><input type="checkbox" data-key="watchFocus"><span></span></span>
+    </label>
+    <label class="row">
+      <span><b>Hide anything under 60s</b><small>Catches Shorts that aren't labelled as Shorts</small></span>
+      <span class="switch"><input type="checkbox" data-key="hideShortVideos"><span></span></span>
+    </label>
+    <label class="row">
+      <span><b>Hide finished videos</b><small>Keep watched videos out of recommendations</small></span>
+      <span class="switch"><input type="checkbox" data-key="hideWatched"><span></span></span>
+    </label>
+  </section>
+
+  <section class="stats">
+    <div><b id="s-progress">0</b><small>videos tracked</small></div>
+    <div><b id="s-feedback">0</b><small>thumbs</small></div>
+    <div><b id="s-list">0</b><small>in My List</small></div>
+  </section>
+
+  <footer>
+    <button id="open" class="primary">Open YouTube</button>
+    <button id="reset" class="ghost" title="Forget thumbs, clicks and hidden channels. Watch progress is kept.">Reset taste</button>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

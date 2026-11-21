@@ -1,0 +1,71 @@
+name: Release to Chrome Web Store
+
+# Every merge to main checks manifest.json. If its version has no git tag yet,
+# the extension is packaged, uploaded to the Chrome Web Store and submitted for
+# review (it publishes automatically once Google approves it), then the version
+# is tagged and attached to a GitHub release. Merges without a version bump
+# only run CI. Secrets: CWS_EXTENSION_ID, CWS_CLIENT_ID, CWS_CLIENT_SECRET,
+# CWS_REFRESH_TOKEN (see README → Releasing).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read version
+        id: v
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('manifest.json'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "v$VERSION is already released; bump the version in manifest.json to publish."
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build package
+        if: steps.v.outputs.release == 'true'
+        run: ./dev/package.sh
+
+      - name: Upload and submit to the Chrome Web Store
+        if: steps.v.outputs.release == 'true'
+        env:
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$EXTENSION_ID" ] || [ -z "$REFRESH_TOKEN" ]; then
+            echo "::error::Chrome Web Store secrets are not set (see README → Releasing)."; exit 1
+          fi
+          npx --yes chrome-webstore-upload-cli@3 upload \
+            --source "dist/youflix-${{ steps.v.outputs.version }}.zip" --auto-publish
+
+      - name: Tag and create GitHub release
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag "v${{ steps.v.outputs.version }}"
+          git push origin "v${{ steps.v.outputs.version }}"
+          gh release create "v${{ steps.v.outputs.version }}" "dist/youflix-${{ steps.v.outputs.version }}.zip" \
+            --title "Youflix ${{ steps.v.outputs.version }}" --generate-notes

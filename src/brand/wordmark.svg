@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 326 100" role="img" aria-label="Youflix">
+  <!-- Youflix wordmark. Letters are hand-built on a 100-unit cap grid:
+       18-unit stems, 16-unit bars, 6-unit tracking with optical kerning.
+       The Y's right arm is a darker "fold" and is shared with the app icon (mark.svg). -->
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff5a63"/>
+      <stop offset=".14" stop-color="#f5222d"/>
+      <stop offset=".6" stop-color="#dc0a15"/>
+      <stop offset="1" stop-color="#a3060e"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b80a13"/>
+      <stop offset="1" stop-color="#6a0207"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".42"/>
+      <stop offset=".07" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset=".16" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <g id="letters">
+      <path d="M0 0H20L26 31L32 0H52L35 57V100H17V57Z"/>
+      <path transform="translate(55 0)" fill-rule="evenodd" d="M18 0H30A18 18 0 0 1 48 18V82A18 18 0 0 1 30 100H18A18 18 0 0 1 0 82V18A18 18 0 0 1 18 0ZM18 22A6 6 0 0 1 30 22V78A6 6 0 0 1 18 78Z"/>
+      <path transform="translate(109 0)" d="M0 0H18V78A6 6 0 0 0 30 78V0H48V82A18 18 0 0 1 30 100H18A18 18 0 0 1 0 82Z"/>
+      <path transform="translate(163 0)" d="M0 0H40V16H18V42H36V58H18V100H0Z"/>
+      <path transform="translate(207 0)" d="M0 0H18V84H38V100H0Z"/>
+      <path transform="translate(250 0)" d="M0 0H18V100H0Z"/>
+      <path transform="translate(274 0)" d="M0 0H20L26 32L32 0H52L37 50L52 100H32L26 68L20 100H0L15 50Z"/>
+    </g>
+  </defs>
+  <use href="#letters" fill="url(#face)"/>
+  <path d="M32 0H52L35 57L26 31Z" fill="url(#fold)"/>
+  <use href="#letters" fill="url(#shine)"/>
+</svg>

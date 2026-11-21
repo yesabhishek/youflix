@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check manifest
+        run: python3 -c "import json; m=json.load(open('manifest.json')); assert m['manifest_version']==3; assert len(m['description'])<=132; print(m['name'], m['version'])"
+      - name: Build store package (syntax-checks every script)
+        run: ./dev/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: youflix-package
+          path: dist/*.zip
+
+  live-tests:
+    # Parser + engine tests against freshly fetched YouTube responses. YouTube can
+    # rate-limit CI runners, so this reports but never blocks a merge or release.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ./dev/fetch-fixtures.sh
+      - run: node dev/test-parser.mjs
+      - run: node dev/test-engine.mjs
