@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Youflix",
   "short_name": "Youflix",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A cinematic, Shorts-free YouTube: full-screen player, music charts and a private, on-device recommendation engine.",
   "homepage_url": "https://www.abhishekchoudhury.com",
   "minimum_chrome_version": "111",
