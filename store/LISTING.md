@@ -97,7 +97,7 @@ Youflix redesigns youtube.com into a distraction-free, cinematic viewing and lis
 - I do not use or transfer user data for purposes that are unrelated to my item's single purpose
 - I do not use or transfer user data to determine creditworthiness or for lending purposes
 
-**Privacy policy URL:** host `store/privacy-policy.html` at, for example, https://www.abhishekchoudhury.com/youflix/privacy and paste that URL.
+**Privacy policy URL:** https://github.com/yesabhishek/youflix/blob/main/PRIVACY.md (the policy lives in `PRIVACY.md` in this repo).
 
 ## Distribution
 

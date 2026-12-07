@@ -1,6 +1,6 @@
 # Youflix
 
-[![CI](https://github.com/yesabhishek/youflix/actions/workflows/ci.yml/badge.svg)](https://github.com/yesabhishek/youflix/actions/workflows/ci.yml) · [Chrome Web Store](https://chromewebstore.google.com/detail/pkblkenbbpimiaeenheacfcnkhbaiknh) · [Privacy policy](https://www.abhishekchoudhury.com/youflix/privacy) · MIT licensed
+[![CI](https://github.com/yesabhishek/youflix/actions/workflows/ci.yml/badge.svg)](https://github.com/yesabhishek/youflix/actions/workflows/ci.yml) · [Chrome Web Store](https://chromewebstore.google.com/detail/pkblkenbbpimiaeenheacfcnkhbaiknh) · [Privacy policy](PRIVACY.md) · MIT licensed
 
 ![Youflix home](store/screenshots/screenshot-1.png)
 
