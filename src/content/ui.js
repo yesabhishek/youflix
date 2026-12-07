@@ -593,7 +593,7 @@
     const negatives = ex.negatives.filter((n) => n.blocked);
     const content = h('div', { class: 'yf-taste' },
       h('h2', null, 'Your Taste Profile'),
-      h('p', { class: 'lede' }, `Built on this computer from ${ex.evidence} signals: subscriptions, likes, watch history, how much of each video you finish, and your thumbs. It never leaves your browser.`),
+      h('p', { class: 'lede' }, `Built on this computer from ${ex.evidence} signals: subscriptions, likes, watch history, how much of each video you finish, and your thumbs. Each profile has its own, and it never leaves your browser.`),
       h('h3', { class: 'yf-section-title' }, 'Channels you love'),
       ex.channels.length ? bars : h('p', { style: { color: '#8c8c8c' } }, 'Watch a few videos and this fills in.'),
       h('h3', { class: 'yf-section-title' }, 'Topics you\'re into'),

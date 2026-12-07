@@ -15,20 +15,32 @@
     musicView: 'listen', // Music tab section: listen | charts | browse
   };
 
-  const KEYS = {
-    settings: 'yf_settings',
-    progress: 'yf_progress',   // id -> {id,title,channel,channelId,thumb,t,d,at,keywords,live}
-    feedback: 'yf_feedback',   // id -> {v:+1|-1, at, meta}
-    blocked: 'yf_blocked',     // channelKey -> {name, at}
-    clicks: 'yf_clicks',       // id -> {at, meta}
-    impr: 'yf_impr',           // id -> {n, at}
-    mylist: 'yf_mylist',       // id -> {at, meta}
-    hiddenCW: 'yf_hidden_cw',  // id -> at
-    dismissed: 'yf_dismissed', // id -> at ("Not interested": never show this video again)
-    mrecent: 'yf_mrecent',     // id -> {at, meta} songs played from the Music tab
+  // Settings are shared by every profile on this browser. Everything that shapes
+  // recommendations (thumbs, progress, My List, hidden channels...) and the feed
+  // cache belong to one profile: the YouTube account or channel you're signed in
+  // as, keyed by a hash of YouTube's DATASYNC_ID. Signed out you're "guest".
+  const SETTINGS_KEY = 'yf_settings';
+  const SUFFIX = {
+    progress: 'progress',   // id -> {id,title,channel,channelId,thumb,t,d,at,keywords,live}
+    feedback: 'feedback',   // id -> {v:+1|-1|+2, at, meta}
+    blocked: 'blocked',     // channelKey -> {name, at}
+    clicks: 'clicks',       // id -> {at, meta}
+    impr: 'impr',           // id -> {n, at}
+    mylist: 'mylist',       // id -> {at, meta}
+    hiddenCW: 'hidden_cw',  // id -> at
+    dismissed: 'dismissed', // id -> at ("Not interested": never show this video again)
+    mrecent: 'mrecent',     // id -> {at, meta} songs played from the Music tab
   };
-  const MAP_KEYS = ['progress', 'feedback', 'blocked', 'clicks', 'impr', 'mylist', 'hiddenCW', 'dismissed', 'mrecent'];
+  // Before 1.2.1 these lived unscoped as yf_<suffix>; the first signed-in profile
+  // to load inherits them.
+  const LEGACY = Object.fromEntries(Object.entries(SUFFIX).map(([k, v]) => [k, `yf_${v}`]));
+  const MAP_KEYS = Object.keys(SUFFIX);
+  const TASTE_KEYS = ['feedback', 'blocked', 'clicks', 'impr'];
   const CAPS = { progress: 400, feedback: 1500, blocked: 500, clicks: 800, impr: 4000, mylist: 300, hiddenCW: 400, dismissed: 1500, mrecent: 60 };
+
+  const profile = { pid: 'guest', signedIn: false };
+  const keyOf = (name) => (name === 'settings' ? SETTINGS_KEY : `yfp:${profile.pid}:${SUFFIX[name]}`);
+  const cachePrefix = () => `yfc2:${profile.pid}:`;
 
   const state = { settings: { ...DEFAULT_SETTINGS } };
   MAP_KEYS.forEach((k) => (state[k] = {}));
@@ -39,25 +51,99 @@
     try { return !!(chrome && chrome.runtime && chrome.runtime.id); } catch { return false; }
   };
 
+  // FNV-1a, 2x32 bits: short, stable, and keeps the raw account id out of key names.
+  function hash(str) {
+    let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      a = Math.imul(a ^ c, 0x01000193) >>> 0;
+      b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
+    }
+    return a.toString(36) + b.toString(36);
+  }
+
+  // Who is signed in on this page. Every profile switch reloads the page, so this
+  // is fixed for the life of the content script.
+  async function whoAmI() {
+    let last = null;
+    try { last = localStorage.getItem('youflix:pid'); } catch {}
+    try {
+      const c = await YF.api.bridge('config', {}, 8000);
+      const id = c.loggedIn ? (c.datasyncId || `s${c.sessionIndex ?? ''}|${c.delegatedId || ''}`) : '';
+      const pid = id ? `p${hash(id)}` : 'guest';
+      try { localStorage.setItem('youflix:pid', pid); } catch {}
+      return { pid, signedIn: !!id };
+    } catch {
+      // YouTube's config never showed up: assume whoever was here last.
+      return { pid: last || 'guest', signedIn: !!last && last !== 'guest' };
+    }
+  }
+
+  async function migrateLegacy(got) {
+    if (!profile.signedIn || got.yf_legacy_owner) return;
+    const legacyKeys = Object.values(LEGACY);
+    const old = await chrome.storage.local.get(legacyKeys);
+    const all = await chrome.storage.local.get(null);
+    const oldCache = Object.keys(all).filter((k) => k.startsWith('yfc:'));
+    const carry = {};
+    for (const name of MAP_KEYS) {
+      const v = old[LEGACY[name]];
+      if (v && Object.keys(v).length && !got[keyOf(name)]) carry[keyOf(name)] = v;
+    }
+    await chrome.storage.local.set({ ...carry, yf_legacy_owner: profile.pid });
+    await chrome.storage.local.remove([...legacyKeys, ...oldCache]);
+    for (const k in carry) got[k] = carry[k];
+  }
+
+  // Cached YouTube responses expire within a day; drop old ones (every profile's)
+  // at most once a day so storage doesn't grow with each profile and search.
+  async function sweepCache() {
+    try {
+      const last = Number(localStorage.getItem('youflix:swept') || 0);
+      if (Date.now() - last < 864e5) return;
+      localStorage.setItem('youflix:swept', String(Date.now()));
+    } catch { return; }
+    const all = await chrome.storage.local.get(null);
+    const stale = Object.keys(all).filter((k) => k.startsWith('yfc2:') && !(all[k] && Date.now() - all[k].at < 2 * 864e5));
+    if (stale.length) await chrome.storage.local.remove(stale);
+  }
+
   async function load() {
     if (loaded) return loaded;
     loaded = (async () => {
       if (!alive()) return state;
-      const got = await chrome.storage.local.get(Object.values(KEYS));
-      state.settings = { ...DEFAULT_SETTINGS, ...(got[KEYS.settings] || {}) };
-      MAP_KEYS.forEach((k) => (state[k] = got[KEYS[k]] || {}));
+      const s = await chrome.storage.local.get(SETTINGS_KEY);
+      state.settings = { ...DEFAULT_SETTINGS, ...(s[SETTINGS_KEY] || {}) };
       try { localStorage.setItem('youflix:on', state.settings.enabled ? '1' : '0'); } catch {}
+      Object.assign(profile, await whoAmI());
+      const got = await chrome.storage.local.get([...MAP_KEYS.map(keyOf), 'yf_legacy_owner']);
+      try { await migrateLegacy(got); } catch (e) { console.warn('[youflix] migration skipped', e); }
+      MAP_KEYS.forEach((k) => (state[k] = got[keyOf(k)] || {}));
       chrome.storage.onChanged.addListener(onChanged);
+      chrome.storage.local.set({ yf_active: { pid: profile.pid, signedIn: profile.signedIn, at: Date.now() } }).catch(() => {});
+      sweepCache().catch(() => {});
       return state;
     })();
     return loaded;
   }
 
+  // Remember a display name for this profile (for the toolbar popup).
+  async function nameProfile(acct) {
+    if (!alive()) return;
+    const name = profile.signedIn ? (acct && acct.name) || '' : 'Guest';
+    if (!name) return;
+    const { yf_profiles: all = {} } = await chrome.storage.local.get('yf_profiles');
+    const prev = all[profile.pid] || {};
+    if (prev.name === name && prev.photo === ((acct && acct.photo) || null)) return;
+    all[profile.pid] = { name, photo: (acct && acct.photo) || null, at: Date.now() };
+    await chrome.storage.local.set({ yf_profiles: all });
+  }
+
   function onChanged(changes, area) {
     if (area !== 'local') return;
     const touched = [];
-    for (const name in KEYS) {
-      const ch = changes[KEYS[name]];
+    for (const name of ['settings', ...MAP_KEYS]) {
+      const ch = changes[keyOf(name)];
       if (!ch) continue;
       if (name === 'settings') {
         state.settings = { ...DEFAULT_SETTINGS, ...(ch.newValue || {}) };
@@ -85,12 +171,13 @@
   const pending = {};
   function save(name, delay = 400) {
     clearTimeout(pending[name]);
-    pending[name] = setTimeout(() => {
+    pending[name] = setTimeout(async () => {
       pending[name] = null;
       if (!alive()) return;
+      if (name !== 'settings') await load(); // never write before we know whose data it is
       const val = name === 'settings' ? state.settings : prune(name, state[name]);
       state[name] = val;
-      chrome.storage.local.set({ [KEYS[name]]: val }).catch(() => {});
+      chrome.storage.local.set({ [keyOf(name)]: val }).catch(() => {});
     }, delay);
   }
 
@@ -117,6 +204,8 @@
     DEFAULT_SETTINGS,
     load,
     state,
+    profile: () => ({ ...profile }),
+    nameProfile,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     settings: () => state.settings,
     setSetting(k, v) { state.settings[k] = v; save('settings', 0); },
@@ -191,15 +280,16 @@
     },
 
     async resetTaste() {
-      ['feedback', 'blocked', 'clicks', 'impr'].forEach((k) => (state[k] = {}));
-      if (alive()) await chrome.storage.local.remove([KEYS.feedback, KEYS.blocked, KEYS.clicks, KEYS.impr]);
+      TASTE_KEYS.forEach((k) => (state[k] = {}));
+      if (alive()) await chrome.storage.local.remove(TASTE_KEYS.map(keyOf));
       await api.cacheClear();
     },
 
-    // ---------- response cache (separate storage keys) ----------
+    // ---------- response cache (separate storage keys, per profile) ----------
     async cacheGet(key, maxAgeMs) {
       if (!alive()) return null;
-      const k = `yfc:${key}`;
+      await load();
+      const k = cachePrefix() + key;
       const got = await chrome.storage.local.get(k);
       const e = got[k];
       if (!e || Date.now() - e.at > maxAgeMs) return null;
@@ -207,16 +297,19 @@
     },
     async cacheSet(key, data) {
       if (!alive()) return;
-      try { await chrome.storage.local.set({ [`yfc:${key}`]: { at: Date.now(), data } }); } catch {}
+      await load();
+      try { await chrome.storage.local.set({ [cachePrefix() + key]: { at: Date.now(), data } }); } catch {}
     },
     async cacheDel(...keys) {
       if (!alive()) return;
-      try { await chrome.storage.local.remove(keys.map((k) => `yfc:${k}`)); } catch {}
+      await load();
+      try { await chrome.storage.local.remove(keys.map((k) => cachePrefix() + k)); } catch {}
     },
     async cacheClear() {
       if (!alive()) return;
+      await load();
       const all = await chrome.storage.local.get(null);
-      const ks = Object.keys(all).filter((k) => k.startsWith('yfc:'));
+      const ks = Object.keys(all).filter((k) => k.startsWith(cachePrefix()));
       if (ks.length) await chrome.storage.local.remove(ks);
     },
   };

@@ -42,6 +42,7 @@ FIVE SIMPLE TABS
 
 PROFILES
 • "Who's watching?": switch between your YouTube channels and Google accounts like Netflix profiles
+• Each profile keeps its own recommendations, thumbs, Continue Watching and My List
 
 A REAL CINEMA PLAYER
 • Full-window player with scrub previews, ±10 seconds, subtitles and speed
@@ -85,7 +86,7 @@ Youflix redesigns youtube.com into a distraction-free, cinematic viewing and lis
 
 | Permission | Justification |
 | --- | --- |
-| `storage` | Saves the user's settings, watch progress (for Continue Watching), My List, thumbs up/down and the on-device taste profile, plus a short-lived cache of YouTube responses. Stored locally with chrome.storage; never sent anywhere. |
+| `storage` | Saves the user's settings, watch progress (for Continue Watching), My List, thumbs up/down and the on-device taste profile, plus a short-lived cache of YouTube responses, kept separately for each YouTube profile. Stored locally with chrome.storage; never sent anywhere. |
 | `activeTab` | Lets the toolbar popup's "Open YouTube" button reuse the current tab when it is already on YouTube instead of opening a new one. |
 | Content script on `https://www.youtube.com/*` | Required to restyle YouTube's pages, remove Shorts, show the Youflix home, player and music screens, and read YouTube's own data (feeds, search, playlists) as the signed-in user. Runs only on www.youtube.com. |
 | `web_accessible_resources` (brand SVGs) | The Youflix logo files shown inside the YouTube page. Served with dynamic URLs. |

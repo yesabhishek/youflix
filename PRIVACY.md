@@ -1,6 +1,6 @@
 # Youflix Privacy Policy
 
-Effective 7 December 2026 · Publisher: Abhishek Choudhury · Source code: [github.com/yesabhishek/youflix](https://github.com/yesabhishek/youflix)
+Effective 7 December 2026 (updated for version 1.2.1) · Publisher: Abhishek Choudhury · Source code: [github.com/yesabhishek/youflix](https://github.com/yesabhishek/youflix)
 
 Youflix is a browser extension that redesigns youtube.com. It is built so that your data stays on your own device.
 
@@ -13,6 +13,8 @@ Using your browser's local extension storage (`chrome.storage.local`), Youflix k
 - Your My List, ratings (Not for me / I like this / Love this!), videos you marked "Not interested", hidden channels, and which recommendations you clicked or were shown
 - Songs you recently played from the Music tab
 - A short-lived cache of YouTube pages it has loaded, to make the app faster
+
+Everything except your settings is kept separately for each YouTube profile (account or channel) you use, so profiles never see each other's ratings, progress or recommendations. To tell profiles apart, Youflix reads YouTube's internal id for the signed-in account and stores only a one-way hash of it, plus the profile's display name and picture for the toolbar popup.
 
 From these, Youflix computes a taste profile on your device to rank recommendations. You can view it in *Your taste profile*, reset it from the toolbar popup, or remove everything by uninstalling the extension.
 

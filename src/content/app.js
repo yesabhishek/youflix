@@ -393,6 +393,7 @@
     setInterval(maintain, 500);
     lastHref = location.href;
     route();
+    setTimeout(() => YF.profiles.remember(), 4000);
   }
 
   init().catch((e) => console.error('[youflix] init failed', e));

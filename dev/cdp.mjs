@@ -29,6 +29,7 @@ for (const [op, ...a] of steps) {
   if (op === 'size') await send('Emulation.setDeviceMetricsOverride', { width: a[0], height: a[1], deviceScaleFactor: 1, mobile: false });
   else if (op === 'goto') { await send('Page.navigate', { url: a[0] }); await sleep(1500); }
   else if (op === 'wait') await sleep(a[0]);
+  else if (op === 'init') await send('Page.addScriptToEvaluateOnNewDocument', { source: a[0] }); // runs in the page before its scripts, for this run's navigations
   else if (op === 'eval' || op === 'evalx') {
     // evalx runs inside the extension's isolated world (where window.YF lives).
     const ext = op === 'evalx' ? contexts.filter((c) => c.auxData && c.auxData.type === 'isolated' && /youflix/i.test(c.name)).pop() : null;

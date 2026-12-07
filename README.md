@@ -16,7 +16,7 @@ A Chrome extension that turns YouTube into a Netflix-style home: no Shorts, no c
 
 Hover any video for the expanding preview card (match %, play, add to My List, rating, mark as watched, not interested, more info); it waits a moment so a pass-over doesn't open it. The **✓✓ Mark as watched** and **⊘ Not interested** buttons also sit on every thumbnail. Rate like Netflix: **Not for me**, **I like this** or **Love this!** ("Love" counts nearly twice as much); ratings are saved to your YouTube account too (like, dislike or neither), so they show up in Liked. Press `/` to search; results show channel, upload time and views, with filters for upload date (last hour to this year), length and sort order.
 
-**Profiles:** the profile menu lists your YouTube channels and every Google account signed in to the browser; **Switch profile** opens a Netflix-style "Who's watching?" screen. Switching uses YouTube's own account switcher.
+**Profiles:** the profile menu lists your YouTube channels and every Google account signed in to the browser; **Switch profile** opens a Netflix-style "Who's watching?" screen. Switching uses YouTube's own account switcher, and each profile keeps its own Youflix data: thumbs, watch progress, My List, hidden channels and recommendations never mix between profiles.
 
 ## Music
 
@@ -85,7 +85,7 @@ Shorts everywhere (feeds, shelves, search, sidebar, the Shorts tab; `/shorts/` l
 ## Privacy
 
 - Data comes from YouTube's own internal API (`/youtubei/v1/browse|next|search|guide|account/accounts_list`), called from youtube.com with your existing session, the same way youtube.com does. Those are read-only. The only write the bridge allows is your rating of a single video (`like/like`, `like/dislike`, `like/removelike`), when you click a rating.
-- Your profile, watch progress, My List and thumbs live in `chrome.storage.local`. Nothing is sent anywhere else.
+- Your taste profile, watch progress, My List and thumbs live in `chrome.storage.local`, kept separately for each YouTube profile (keyed by a hash of YouTube's account id; signed out is its own "Guest" profile). Nothing is sent anywhere else.
 - Billboard previews use `youtube-nocookie.com`, so they don't end up in your watch history.
 
 ## Project layout
@@ -136,7 +136,7 @@ Brand: `src/brand/*.svg` are the source of truth. `python3 dev/render-icons.py` 
 - YouTube changes its internal formats often. The parser handles today's `lockupViewModel`, `videoRenderer`, `videoCardRenderer` and playlist formats; re-run `fetch-fixtures.sh` and the parser test when something looks off.
 - View counts and dates are parsed from English text. With YouTube set to another language, dates may show as unknown.
 - Desktop `www.youtube.com` only (not `m.youtube.com` or YouTube Music).
-- Your Youflix taste data (thumbs, progress, My List) lives in the browser and is shared by every profile you switch between; YouTube's own feeds, history and likes follow the profile.
+- Youflix data stays on this browser: the same profile on another computer starts fresh there (YouTube's own feeds, history and likes do follow you).
 
 ## Contributing
 

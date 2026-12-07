@@ -207,7 +207,15 @@
       else if (op === 'config') {
         const c = await waitForConfig();
         const client = (c.get('INNERTUBE_CONTEXT') || {}).client || {};
-        data = { gl: client.gl || '', hl: client.hl || '', loggedIn: !!c.get('LOGGED_IN') };
+        const loggedIn = !!c.get('LOGGED_IN');
+        // Which account/channel this page is signed in as: Youflix keeps each
+        // profile's data apart. Only an opaque id, hashed before it's stored.
+        data = {
+          gl: client.gl || '', hl: client.hl || '', loggedIn,
+          datasyncId: loggedIn ? String(c.get('DATASYNC_ID') || '') : '',
+          sessionIndex: loggedIn ? c.get('SESSION_INDEX') ?? null : null,
+          delegatedId: loggedIn ? String(c.get('DELEGATED_SESSION_ID') || '') : '',
+        };
       }
       else if (op === 'rate') {
         const ep = RATE_ENDPOINTS[args.status];

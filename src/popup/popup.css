@@ -37,6 +37,8 @@ body.disabled .settings { opacity: .45; pointer-events: none; }
 .switch.big input:checked + span::after { transform: translateX(22px); }
 .switch input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
 
+.who { margin: 14px 0 -6px; color: var(--muted); font-size: 12px; }
+.who b { color: var(--text); font-weight: 600; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
 .stats div { background: var(--panel); border-radius: 8px; padding: 10px; text-align: center; }
 .stats b { display: block; font-size: 18px; }

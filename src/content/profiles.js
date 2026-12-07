@@ -17,8 +17,21 @@
     if (!listP || Date.now() - listAt > 5 * 60e3) {
       listAt = Date.now();
       listP = YF.api.accounts().catch((e) => { listP = null; throw e; });
+      listP.then((accts) => YF.store.nameProfile(accts.find((a) => a.selected))).catch(() => {});
     }
     return listP;
+  }
+
+  // Put a name to this profile once a day, for the toolbar popup.
+  async function remember() {
+    const p = YF.store.profile();
+    if (!p.signedIn) { YF.store.nameProfile(null).catch(() => {}); return; }
+    try {
+      const k = `youflix:named:${p.pid}`;
+      if (Date.now() - Number(localStorage.getItem(k) || 0) < 864e5) return;
+      localStorage.setItem(k, String(Date.now()));
+    } catch { return; }
+    list().catch(() => {});
   }
 
   // Only ever follow links back to YouTube or to Google's own account pages.
@@ -36,9 +49,9 @@
       || (a.pageId ? safeUrl(`/signin?action_handle_signin=true&pageid=${encodeURIComponent(a.pageId)}&next=%2F&skip_identity_prompt=true`) : null);
   }
 
-  async function go(url) {
-    // Feeds are cached per browser, not per account: start the next profile fresh.
-    try { await YF.store.cacheClear(); } catch {}
+  // Each profile keeps its own taste, progress and feed cache (see store.js), so
+  // switching is just YouTube's own account switch and a reload.
+  function go(url) {
     location.assign(url);
   }
 
@@ -141,5 +154,5 @@
     }).catch(() => { menuFilled = false; });
   }
 
-  YF.profiles = { list, picker, menuSection, close };
+  YF.profiles = { list, picker, menuSection, close, remember };
 })();
