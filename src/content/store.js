@@ -10,6 +10,9 @@
     watchFocus: true,    // hide related sidebar + end-screen wall on watch pages
     hideShortVideos: true, // treat anything <= 60s as a Short
     hideWatched: true,   // keep finished videos out of recommendation rows
+    subsGroup: 'foryou', // Subscriptions view: foryou | day | week | month | channel
+    subsUnwatched: false, // Subscriptions: only show what you haven't watched
+    musicView: 'listen', // Music tab section: listen | charts | browse
   };
 
   const KEYS = {
@@ -21,9 +24,11 @@
     impr: 'yf_impr',           // id -> {n, at}
     mylist: 'yf_mylist',       // id -> {at, meta}
     hiddenCW: 'yf_hidden_cw',  // id -> at
+    dismissed: 'yf_dismissed', // id -> at ("Not interested": never show this video again)
+    mrecent: 'yf_mrecent',     // id -> {at, meta} songs played from the Music tab
   };
-  const MAP_KEYS = ['progress', 'feedback', 'blocked', 'clicks', 'impr', 'mylist', 'hiddenCW'];
-  const CAPS = { progress: 400, feedback: 1500, blocked: 500, clicks: 800, impr: 4000, mylist: 300, hiddenCW: 400 };
+  const MAP_KEYS = ['progress', 'feedback', 'blocked', 'clicks', 'impr', 'mylist', 'hiddenCW', 'dismissed', 'mrecent'];
+  const CAPS = { progress: 400, feedback: 1500, blocked: 500, clicks: 800, impr: 4000, mylist: 300, hiddenCW: 400, dismissed: 1500, mrecent: 60 };
 
   const state = { settings: { ...DEFAULT_SETTINGS } };
   MAP_KEYS.forEach((k) => (state[k] = {}));
@@ -157,6 +162,34 @@
 
     hideFromContinue(id) { state.hiddenCW[id] = Date.now(); save('hiddenCW', 0); },
 
+    // "Mark as watched": record it as finished (so it leaves Continue Watching
+    // and stops being recommended) without having to sit through it.
+    markWatched(v) {
+      const prev = state.progress[v.id] || {};
+      const d = Math.max(1, Math.floor(v.duration || prev.d || 1));
+      state.progress[v.id] = {
+        ...prev, id: v.id, title: v.title || prev.title, channel: v.channel || prev.channel,
+        channelId: v.channelId || prev.channelId || null, thumb: v.thumb || prev.thumb || null,
+        t: d, d, at: Date.now(), done: true,
+      };
+      state.hiddenCW[v.id] = Date.now();
+      save('progress', 0);
+      save('hiddenCW', 0);
+    },
+    isWatched(id) {
+      const p = state.progress[id];
+      return !!(p && p.d && p.t / p.d > 0.9);
+    },
+
+    dismiss(id) { state.dismissed[id] = Date.now(); save('dismissed', 0); },
+    undismiss(id) { delete state.dismissed[id]; save('dismissed', 0); },
+
+    recordMusicPlay(t) {
+      if (!t || !t.id) return;
+      state.mrecent[t.id] = { at: Date.now(), meta: t };
+      save('mrecent', 0);
+    },
+
     async resetTaste() {
       ['feedback', 'blocked', 'clicks', 'impr'].forEach((k) => (state[k] = {}));
       if (alive()) await chrome.storage.local.remove([KEYS.feedback, KEYS.blocked, KEYS.clicks, KEYS.impr]);
@@ -175,6 +208,10 @@
     async cacheSet(key, data) {
       if (!alive()) return;
       try { await chrome.storage.local.set({ [`yfc:${key}`]: { at: Date.now(), data } }); } catch {}
+    },
+    async cacheDel(...keys) {
+      if (!alive()) return;
+      try { await chrome.storage.local.remove(keys.map((k) => `yfc:${k}`)); } catch {}
     },
     async cacheClear() {
       if (!alive()) return;

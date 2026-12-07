@@ -174,6 +174,7 @@
       if (chA <= -500) continue; // blocked channel
       const fb = state.feedback && state.feedback[v.id];
       if (fb && fb.v < 0) continue;
+      if (state.dismissed && state.dismissed[v.id]) continue; // "Not interested"
 
       const chS = Math.tanh(chA / 4);
       let topic = 0, best = null, bestW = 0, bestBi = null, bestBiW = 0;

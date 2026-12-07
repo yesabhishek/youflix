@@ -118,50 +118,216 @@
     }
   }
 
+  // ---------------- date buckets ----------------
+  const DAY = 864e5;
+  const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const startOfWeek = (t) => { const d = new Date(startOfDay(t)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); }; // Monday
+  const fmtDate = (t, opts) => new Date(t).toLocaleDateString(undefined, opts);
+
+  function dayLabel(t, now = Date.now()) {
+    const diff = Math.round((startOfDay(now) - startOfDay(t)) / DAY);
+    if (diff <= 0) return 'Today';
+    if (diff === 1) return 'Yesterday';
+    if (diff < 7) return fmtDate(t, { weekday: 'long' });
+    return fmtDate(t, { weekday: 'short', month: 'short', day: 'numeric', year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' });
+  }
+
+  // Which group a video falls in, from its (approximate) upload time.
+  function bucketOf(v, mode, now) {
+    if (v.ageDays == null) return { key: 'unknown', label: 'Earlier', order: -Infinity };
+    const t = now - v.ageDays * DAY;
+    if (mode === 'day') {
+      const d = startOfDay(t);
+      return { key: `d${d}`, label: dayLabel(t, now), order: d };
+    }
+    if (mode === 'week') {
+      const w = startOfWeek(t);
+      const n = Math.round((startOfWeek(now) - w) / (7 * DAY));
+      const label = n <= 0 ? 'This week' : n === 1 ? 'Last week' : `Week of ${fmtDate(w, { month: 'short', day: 'numeric' })}`;
+      return { key: `w${w}`, label, order: w };
+    }
+    const d = new Date(t);
+    const m = d.getFullYear() * 12 + d.getMonth();
+    const nd = new Date(now);
+    const n = nd.getFullYear() * 12 + nd.getMonth() - m;
+    const label = n <= 0 ? 'This month' : n === 1 ? 'Last month'
+      : fmtDate(t, { month: 'long', year: d.getFullYear() === nd.getFullYear() ? undefined : 'numeric' });
+    return { key: `m${m}`, label, order: m };
+  }
+
+  const isWatched = (v) => (v._watched || 0) > 0.9 || YF.store.isWatched(v.id);
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
   // ---------------- Subscriptions ----------------
+  const SUBS_GROUPS = [['foryou', 'For you'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['channel', 'Channel']];
+
   function subs() {
     const body = h('div', null, YF.ui.skeletonRows(3, false));
+    const bar = h('div', { class: 'yf-filters yf-subs-bar' });
+    const summary = h('div', { class: 'yf-page-sub', hidden: true });
     const el = h('div', { class: 'yf-page flush' },
-      h('div', { class: 'yf-page-head' }, h('h1', { class: 'yf-page-title' }, 'Subscriptions')),
-      body);
-    (async () => {
-      const [core, feed] = await Promise.all([
-        coreData(),
-        cached('subsfeed', 10 * MIN, () => YF.api.subsFeed(3)),
-      ]);
-      const P = YF.app.setProfile(core);
+      h('div', { class: 'yf-page-head' }, h('h1', { class: 'yf-page-title' }, 'Subscriptions'), summary),
+      bar, body);
+    const st = { core: null, items: [], continuation: null, loading: false };
+    const setting = (k) => YF.store.settings()[k];
+
+    function paintBar() {
+      const mode = setting('subsGroup') || 'foryou';
+      bar.replaceChildren(
+        h('div', { class: 'yf-filter-group', role: 'group', 'aria-label': 'Group by' },
+          h('span', { class: 'yf-filter-label' }, 'Group by'),
+          SUBS_GROUPS.map(([id, label]) => h('button', {
+            class: `ym-chip${mode === id ? ' on' : ''}`, 'aria-pressed': String(mode === id),
+            onclick: () => { if (mode !== id) { YF.store.setSetting('subsGroup', id); render(); } },
+          }, label))),
+        mode === 'foryou' ? null : h('div', { class: 'yf-filter-group' },
+          h('button', {
+            class: `ym-chip${setting('subsUnwatched') ? ' on' : ''}`, 'aria-pressed': String(!!setting('subsUnwatched')),
+            title: 'Only show videos you haven\'t watched yet',
+            onclick: () => { YF.store.setSetting('subsUnwatched', !setting('subsUnwatched')); render(); },
+          }, 'Unwatched only')));
+    }
+
+    function render() {
+      paintBar();
+      const mode = setting('subsGroup') || 'foryou';
+      if (mode === 'foryou') renderForYou();
+      else renderGrouped(mode);
+    }
+
+    function renderForYou() {
+      summary.hidden = true;
+      const { core } = st;
+      const P = YF.app.getProfile();
       const channels = core.subs.slice().sort((a, b) => (b.hasNew ? 1 : 0) - (a.hasNew ? 1 : 0));
       const strip = h('div', { class: 'yf-chstrip' }, channels.map((c) => h('div', { class: 'yf-ch', title: c.name, onclick: () => YF.actions.openChannel(c.id, c.name) },
         c.avatar ? h('img', { src: c.avatar, alt: '', loading: 'lazy' }) : h('div', { class: 'yf-ch-ph' }),
         c.hasNew ? h('i', { class: 'yf-dot', title: 'New videos' }) : null,
         h('span', null, c.name))));
-      const rows = E().subsRows({ subsFeed: feed.items, liked: core.liked }, P, S());
+      const rows = E().subsRows({ subsFeed: st.items, liked: core.liked }, P, S());
       const parts = [];
       if (channels.length) parts.push(strip);
-      else if (!feed.items.length) {
-        body.replaceChildren(h('div', { class: 'yf-empty' }, h('h3', null, 'No subscriptions yet'), 'Sign in to YouTube and subscribe to a few channels. Their newest videos will collect here.'));
-        return;
-      }
-      const rowsEl = h('div', { class: 'yf-rows' }, rows.map((r) => YF.ui.row(r)));
-      parts.push(rowsEl);
+      parts.push(h('div', { class: 'yf-rows' }, rows.map((r) => YF.ui.row(r))));
       parts.push(h('div', { class: 'yf-page-head', style: { marginTop: '12px' } }, h('h2', { class: 'yf-page-title', style: { fontSize: 'clamp(20px, 1.8vw, 30px)' } }, 'Everything New')));
       parts.push(YF.ui.infiniteGrid(
-        { items: YF.app.score(feed.items), continuation: feed.continuation },
+        { items: YF.app.score(st.items), continuation: st.continuation },
         (tok) => YF.api.continueFeed(tok).then((r) => ({ ...r, items: YF.app.score(r.items) })),
       ));
       body.replaceChildren(...parts);
+    }
+
+    function renderGrouped(mode) {
+      const now = Date.now();
+      const all = YF.app.score(st.items);
+      const unwatchedOnly = !!setting('subsUnwatched');
+      const list = unwatchedOnly ? all.filter((v) => !isWatched(v)) : all;
+      const groups = new Map();
+      for (const v of list) {
+        const b = mode === 'channel'
+          ? { key: E().chKey(v) || v.channel, label: v.channel || 'Unknown channel', order: -(v.ageDays ?? 9999) }
+          : bucketOf(v, mode, now);
+        if (!groups.has(b.key)) groups.set(b.key, { ...b, items: [] });
+        const g = groups.get(b.key);
+        g.items.push(v);
+        if (mode === 'channel') g.order = Math.max(g.order, b.order); // most recent upload wins
+      }
+      const ordered = [...groups.values()].sort((a, b) => b.order - a.order);
+      ordered.forEach((g) => g.items.sort((a, b) => (a.ageDays ?? 9999) - (b.ageDays ?? 9999)));
+
+      const unwatched = all.filter((v) => !isWatched(v)).length;
+      const oldest = Math.max(0, ...all.map((v) => v.ageDays || 0));
+      summary.hidden = false;
+      summary.textContent = `${plural(all.length, 'video')} from the last ${oldest < 1.5 ? 'day' : plural(Math.ceil(oldest), 'day')} · ${unwatched} unwatched`;
+
+      const parts = [];
+      if (!ordered.length) {
+        parts.push(h('div', { class: 'yf-empty' }, h('h3', null, unwatchedOnly ? 'All caught up' : 'Nothing new'),
+          unwatchedOnly ? 'You\'ve watched everything your channels posted in this period.' : 'Your channels haven\'t posted anything here yet.'));
+      } else if (mode === 'channel') {
+        parts.push(h('div', { class: 'yf-rows' }, ordered.map((g) => YF.ui.row({
+          id: `g-${g.key}`, title: g.label, count: countLabel(g.items), channelId: g.items[0].channelId, avatar: g.items[0].avatar, items: g.items,
+        }))));
+      } else {
+        parts.push(...ordered.map((g) => h('section', { class: 'yf-group' },
+          h('div', { class: 'yf-group-head' },
+            h('h2', { class: 'yf-group-title' }, g.label),
+            h('span', { class: 'yf-group-count' }, countLabel(g.items))),
+          h('div', { class: 'yf-grid-wrap' }, YF.ui.grid(g.items, { meta: true, source: `subs-${mode}` })))));
+      }
+      if (st.continuation) {
+        const more = h('button', { class: 'yf-ghost yf-more-btn', onclick: () => loadOlder(more) }, 'Show older videos');
+        parts.push(h('div', { class: 'yf-more-wrap' }, more));
+      }
+      const scroll = YF.app.root ? YF.app.root.scrollTop : 0;
+      body.replaceChildren(...parts);
+      if (YF.app.root) YF.app.root.scrollTop = scroll;
+      YF.ui.relayout();
+    }
+
+    function countLabel(items) {
+      const left = items.filter((v) => !isWatched(v)).length;
+      return left === items.length ? plural(items.length, 'video') : `${plural(items.length, 'video')} · ${left} unwatched`;
+    }
+
+    async function loadOlder(btn) {
+      if (st.loading || !st.continuation) return;
+      st.loading = true;
+      btn.textContent = 'Loading…';
+      btn.disabled = true;
+      try {
+        for (let i = 0; i < 2 && st.continuation; i++) {
+          const r = await YF.api.continueFeed(st.continuation);
+          st.items = U.dedupe(st.items.concat(r.items));
+          st.continuation = r.continuation;
+        }
+      } catch (e) { YF.log('older subs failed', e); st.continuation = null; }
+      st.loading = false;
+      if (el.isConnected) render();
+    }
+
+    (async () => {
+      const [core, feed] = await Promise.all([
+        coreData(),
+        cached('subsfeed', 10 * MIN, () => YF.api.subsFeed(3)),
+      ]);
+      YF.app.setProfile(core);
+      st.core = core;
+      st.items = feed.items;
+      st.continuation = feed.continuation;
+      if (!core.subs.length && !feed.items.length) {
+        bar.replaceChildren();
+        body.replaceChildren(h('div', { class: 'yf-empty' }, h('h3', null, 'No subscriptions yet'), 'Sign in to YouTube and subscribe to a few channels. Their newest videos will collect here.'));
+        return;
+      }
+      render();
     })().catch((err) => { console.error('[youflix]', err); body.replaceChildren(YF.ui.errorBox(err, () => YF.actions.refresh())); });
     return el;
   }
 
-  // ---------------- Continue Watching ----------------
-  function cont() {
+  // ---------------- Continue Watching (+ History) ----------------
+  function cont(view) {
+    const history = view === 'history';
     const body = h('div', null, YF.ui.skeletonRows(2, false));
+    const seg = h('div', { class: 'yf-seg', role: 'tablist' },
+      [['progress', 'In progress'], ['history', 'History']].map(([id, label]) => h('button', {
+        class: `yf-seg-btn${(history ? 'history' : 'progress') === id ? ' on' : ''}`, role: 'tab',
+        'aria-selected': String((history ? 'history' : 'progress') === id),
+        onclick: () => YF.app.show('cont', id),
+      }, label)));
     const el = h('div', { class: 'yf-page flush' },
       h('div', { class: 'yf-page-head' },
-        h('h1', { class: 'yf-page-title' }, 'Continue Watching'),
-        h('div', { class: 'yf-page-sub' }, 'Everything you started and didn\'t finish, from this browser and your YouTube history on any device.')),
+        h('h1', { class: 'yf-page-title' }, history ? 'History' : 'Continue Watching'),
+        seg,
+        h('div', { class: 'yf-page-sub' }, history
+          ? 'Everything you\'ve watched, newest first, from your YouTube history on any device.'
+          : 'Everything you started and didn\'t finish. Done with one? Mark it as watched (✓) and it leaves this list.')),
       body);
+    if (history) historyView(body);
+    else progressView(body);
+    return el;
+  }
+
+  function progressView(body) {
     (async () => {
       const [hist, wl, core] = await Promise.all([
         cached('history', 5 * MIN, () => YF.api.history(3)).catch(() => ({ items: [] })),
@@ -187,6 +353,103 @@
       if (rows.length) parts.push(h('div', { class: 'yf-rows' }, rows.map((r) => YF.ui.row({ ...r, items: YF.app.score(r.items) }))));
       body.replaceChildren(...parts);
     })().catch((err) => { console.error('[youflix]', err); body.replaceChildren(YF.ui.errorBox(err, () => YF.actions.refresh())); });
+  }
+
+  // History in YouTube's own day sections, loading older days as you scroll.
+  function historyView(body) {
+    const groups = new Map();
+    const wrap = h('div', { class: 'yf-history' });
+    const sentinel = h('div', { class: 'yf-sentinel' });
+    const spinner = h('div', { class: 'yf-loading-more', hidden: true }, h('div', { class: 'yf-spin' }));
+    const seen = new Set();
+    let next = null;
+    let busy = false;
+
+    function add(sections) {
+      for (const sec of sections) {
+        const title = sec.title || 'Earlier';
+        let g = groups.get(title);
+        if (!g) {
+          g = { grid: h('div', { class: 'yf-grid' }) };
+          groups.set(title, g);
+          wrap.append(h('section', { class: 'yf-group' },
+            h('div', { class: 'yf-group-head' }, h('h2', { class: 'yf-group-title' }, title)),
+            h('div', { class: 'yf-grid-wrap' }, g.grid)));
+        }
+        const fresh = sec.items.filter((v) => !seen.has(v.id) && seen.add(v.id));
+        g.grid.append(...fresh.map((v) => YF.ui.tile(v, { meta: true, noQuick: true, source: 'history' })));
+      }
+    }
+
+    // Signed out: what you watched in this browser.
+    function localSections() {
+      const byDay = new Map();
+      Object.values(S().progress).filter((p) => p.d && p.title).sort((a, b) => b.at - a.at).forEach((p) => {
+        const label = dayLabel(p.at);
+        if (!byDay.has(label)) byDay.set(label, []);
+        byDay.get(label).push({
+          id: p.id, title: p.title, channel: p.channel, channelId: p.channelId, thumb: p.thumb || U.thumbFor(p.id, 'hq720'),
+          duration: p.d, progress: U.clamp(p.t / p.d, 0, 1), views: null, ageDays: null, live: false,
+        });
+      });
+      return [...byDay.entries()].map(([title, items]) => ({ title, items }));
+    }
+
+    async function more() {
+      if (busy || !next || !sentinel.isConnected) return;
+      busy = true;
+      spinner.hidden = false;
+      try {
+        const r = await YF.api.historySections(next);
+        next = r.continuation;
+        add(r.sections);
+      } catch (e) { YF.log('history more failed', e); next = null; }
+      busy = false;
+      spinner.hidden = true;
+      if (next && sentinel.getBoundingClientRect().top < window.innerHeight + 900) requestAnimationFrame(more);
+    }
+
+    YF.api.historySections().then((r) => {
+      let sections = r.sections;
+      next = r.continuation;
+      if (!sections.length) { sections = localSections(); next = null; }
+      if (!sections.length) {
+        body.replaceChildren(h('div', { class: 'yf-empty' }, h('h3', null, 'No history yet'),
+          'Videos you watch show up here. Sign in to YouTube to see your history from every device.'));
+        return;
+      }
+      add(sections);
+      body.replaceChildren(wrap, spinner, sentinel);
+      const io = new IntersectionObserver(() => more(), { root: YF.app.root, rootMargin: '900px' });
+      requestAnimationFrame(() => io.observe(sentinel));
+    }).catch((err) => { console.error('[youflix]', err); body.replaceChildren(YF.ui.errorBox(err, () => YF.app.show('cont', 'history'))); });
+  }
+
+  // ---------------- Liked ----------------
+  function liked() {
+    const body = h('div', null, YF.ui.skeletonRows(2, false));
+    const el = h('div', { class: 'yf-page flush' },
+      h('div', { class: 'yf-page-head' },
+        h('h1', { class: 'yf-page-title' }, 'Liked Videos'),
+        h('div', { class: 'yf-page-sub' }, 'Everything you\'ve liked on YouTube, newest first. Like or love a video in the player and it lands here.')),
+      body);
+    const loved = Object.values(S().feedback).filter((f) => f.v === 2 && f.meta && f.meta.title)
+      .sort((a, b) => b.at - a.at).map((f) => f.meta);
+    YF.api.feed('VLLL', 1).then((r) => {
+      const parts = [];
+      if (loved.length) {
+        parts.push(h('div', { class: 'yf-rows', style: { paddingBottom: '0' } },
+          YF.ui.row({ id: 'loved', title: 'Loved', items: loved.slice(0, 40) })));
+      }
+      if (r.items.length) {
+        if (loved.length) parts.push(h('div', { class: 'yf-page-head', style: { marginTop: '4px' } }, h('h2', { class: 'yf-page-title', style: { fontSize: 'clamp(20px, 1.8vw, 30px)' } }, 'All Liked Videos')));
+        parts.push(YF.ui.infiniteGrid(r, (tok) => YF.api.continueFeed(tok), { meta: true, noQuick: true, source: 'liked' }));
+      } else if (!loved.length) {
+        parts.push(h('div', { class: 'yf-empty' }, h('h3', null, 'No liked videos yet'),
+          'Rate a video with a thumbs up or “Love this!” (in the player when you pause, or on any title) and it shows up here. Sign in to YouTube to see likes from every device.'));
+      }
+      body.replaceChildren(...parts);
+    }).catch((err) => { console.error('[youflix]', err); body.replaceChildren(YF.ui.errorBox(err, () => YF.app.show('liked'))); });
     return el;
   }
 
@@ -277,5 +540,5 @@
     return el;
   }
 
-  YF.pages = { home, subs, cont, search, channel, refreshContinueRow, coreData };
+  YF.pages = { home, subs, cont, liked, search, channel, refreshContinueRow, coreData, dayLabel };
 })();

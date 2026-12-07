@@ -37,6 +37,7 @@
   let picks = null;
   let queue = null; // songs queued from the Music tab, when this video is one of them
   let audioFor = null; // video id the listening screen was last drawn for
+  let audioManual = false; // listening mode asked for on a non-music video (until you leave the player)
   let upNextCancelled = false;
   let navigatingNext = false;
   let scrub = null; // { t } while dragging the progress bar
@@ -123,11 +124,16 @@
       btn('yfc-back', 'Back to Youflix', [icon('back'), h('span', { class: 'yfc-back-label' }, 'Back to Browse')], () => YF.actions.goHome()),
       h('span', { class: 'yfc-spacer' }),
       E.queueLabel = h('button', { class: 'yfc-queue-label', hidden: true, onclick: (e) => { e.stopPropagation(); togglePanel(); } }),
-      E.audioToggle = btn('yfc-chip yfc-audio-toggle', 'Switch between listening and watching', '', toggleAudio),
+      E.audioToggle = btn('yfc-chip yfc-audio-toggle', 'Switch between listening (audio only) and watching', '', toggleAudio),
       E.live = h('span', { class: 'yfc-live', hidden: true }, 'LIVE'),
       btn('yfc-chip', 'Show description and comments', [icon('info'), 'Details & comments'], suspend));
 
     E.flash = h('div', { class: 'yfc-flash' });
+
+    // "Rate this": shown whenever the video is paused or has finished.
+    E.rateSlot = h('div', { class: 'yfc-rate-slot' });
+    E.rateStrip = h('div', { class: 'yfc-rate-strip' }, h('div', { class: 'yfc-rate-label' }, 'Rate this'), E.rateSlot);
+    E.rateStrip.addEventListener('click', (e) => e.stopPropagation());
 
     E.pInfo = h('div', { class: 'yfc-pinfo' },
       h('div', { class: 'yfc-pinfo-kicker' }, 'You\'re watching'),
@@ -193,6 +199,7 @@
       E.title,
       h('div', { class: 'yfc-group' },
         E.next,
+        E.rateBtnSlot = h('div', { class: 'yfc-rate-ctl' }),
         E.listBtn = btn('yfc-list', 'More Like This', icon('episodes'), togglePanel),
         E.cc,
         h('div', { class: 'yfc-speed yfc-quality' }, E.qualityBtn = btn('yfc-quality-btn', 'Video quality', h('span', { class: 'yfc-q-label' }, 'Auto'), toggleQualityMenu), E.qualityMenu),
@@ -237,7 +244,7 @@
 
     root = h('div', { id: 'yf-cinema', class: 'show' },
       E.audio, E.hit, h('div', { class: 'yfc-shade-top' }), h('div', { class: 'yfc-shade-bottom' }), h('div', { class: 'yfc-shade-paused' }),
-      E.pInfo, E.flash, E.hud, E.top, E.upNext, E.bottom, E.panel);
+      E.pInfo, E.flash, E.hud, E.top, E.rateStrip, E.upNext, E.bottom, E.panel);
 
     root.addEventListener('mousemove', () => wake());
     root.addEventListener('wheel', onWheel, { passive: false });
@@ -585,6 +592,38 @@
     t._h = setTimeout(() => t.classList.remove('on'), 2600);
   }
 
+  // ---------------- rating ----------------
+  // The video as the rest of Youflix sees it (for feedback and your likes).
+  function currentVideo() {
+    return {
+      id: vid, title: (meta && meta.title) || '', channel: (meta && meta.author) || '', channelId: (meta && meta.channelId) || null,
+      thumb: U.thumbFor(vid, 'hq720'), duration: (meta && meta.lengthSeconds) || null, views: (meta && meta.views) || null,
+    };
+  }
+
+  function paintRating() {
+    if (!E.rateSlot || !vid) return;
+    const v = currentVideo();
+    const repaint = () => { if (E.rateSlot._paint) E.rateSlot._paint(); if (E.rateBtnSlot._ctl) E.rateBtnSlot._ctl._paint(); };
+    const say = (msg) => { toastHere(msg); repaint(); };
+    const row = YF.ui.rateButtons(v, { toast: say });
+    E.rateSlot.replaceChildren(row);
+    E.rateSlot._paint = row._paint;
+    const ctl = YF.ui.ratingControl(v, { cls: 'yfc-btn yfc-rate-btn', onRate: say });
+    E.rateBtnSlot.replaceChildren(ctl);
+    E.rateBtnSlot._ctl = ctl;
+  }
+
+  // If you already liked (or disliked) this on YouTube, show that.
+  function syncRatingFromYouTube(id, status) {
+    if (!status || id !== vid || YF.store.feedbackOf(id)) return;
+    if (YF.actions.ratedThisSession && YF.actions.ratedThisSession.has(id)) return;
+    const val = status === 'LIKE' ? 1 : status === 'DISLIKE' ? -1 : 0;
+    if (!val) return;
+    YF.store.setFeedback(currentVideo(), val);
+    paintRating();
+  }
+
   // ---------------- show / hide controls ----------------
   function wake() {
     if (!root) return;
@@ -643,32 +682,37 @@
   }
 
   const audioPref = () => YF.store.settings().musicAudio !== false; // listening is the default for music
+  const isMusicNow = () => !!(queue && queue.tracks.some((t) => t.id === vid));
+  // Music from the Music tab follows your saved preference; any other video
+  // can be switched to audio only by hand (it stays that way until you leave).
+  const audioOn = () => (isMusicNow() ? audioPref() : audioManual);
 
   function toggleAudio() {
-    YF.store.setSetting('musicAudio', !audioPref());
+    if (isMusicNow()) YF.store.setSetting('musicAudio', !audioPref());
+    else audioManual = !audioManual;
     paintAudio(true);
     applyQuality();
-    toastHere(audioPref() ? 'Listening mode: video hidden' : 'Showing the video');
+    toastHere(audioOn() ? 'Audio only: video hidden, uses less data' : 'Showing the video');
   }
 
   function paintAudio(force) {
     if (!root) return;
-    const isMusic = !!(queue && queue.tracks.some((t) => t.id === vid));
-    const on = isMusic && audioPref();
+    const on = audioOn();
     root.classList.toggle('audio', on);
     html.classList.toggle('yfc-audio', on);
-    E.audioToggle.hidden = !isMusic;
-    E.audioToggle.replaceChildren(icon(on ? 'cinema' : 'music'), on ? 'Show video' : 'Audio only');
+    E.audioToggle.hidden = false;
+    E.audioToggle.replaceChildren(icon(on ? 'cinema' : 'headphones'), on ? 'Show video' : 'Audio only');
     if (on) { root.classList.add('show'); root.classList.remove('pinfo'); }
     if (!on || (audioFor === vid && !force)) return;
     audioFor = vid;
-    const t = queue.tracks.find((x) => x.id === vid) || {};
-    const pos = queue.tracks.findIndex((x) => x.id === vid);
+    const music = isMusicNow();
+    const t = (music && queue.tracks.find((x) => x.id === vid)) || {};
+    const pos = music ? queue.tracks.findIndex((x) => x.id === vid) : -1;
     E.aArt.replaceChildren(YF.ui.heroImg(vid, t.thumb));
     E.aBg.replaceChildren(YF.ui.heroImg(vid, t.thumb));
     E.aTitle.textContent = t.title || (meta && meta.title) || '';
     E.aArtist.textContent = t.artist || (meta && meta.author) || '';
-    E.aFrom.textContent = `${queue.title || 'Your queue'}  ·  ${pos + 1} of ${queue.tracks.length}`;
+    E.aFrom.textContent = music ? `${queue.title || 'Your queue'}  ·  ${pos + 1} of ${queue.tracks.length}` : 'Audio only';
   }
 
   function paintQueue() {
@@ -743,6 +787,7 @@
 
     const paused = v.paused || v.ended;
     root.classList.toggle('is-paused', paused);
+    root.classList.toggle('is-ended', !!v.ended || (dur > 0 && dur - v.currentTime < 0.6));
     E.play.replaceChildren(icon(paused ? 'play' : 'pause'));
     E.play.title = paused ? 'Play (Space)' : 'Pause (Space)';
     if (!E.volPop.matches(':hover')) paintVolume(v.volume, v.muted);
@@ -829,6 +874,7 @@
     const q = YF.music && YF.music.readQueue();
     queue = q && q.tracks && q.tracks.some((t) => t.id === id) ? q : null;
     paintQueue();
+    paintRating();
     if (E.upNext) E.upNext.hidden = true;
     if (E.title) E.title.replaceChildren();
     for (let i = 0; i < 20 && vid === id; i++) {
@@ -839,11 +885,12 @@
       await U.sleep(400);
     }
     if (vid !== id) return;
-    if (meta) { sb = parseStoryboard(meta.storyboard); paintTitle(); applyQuality(); }
+    if (meta) { sb = parseStoryboard(meta.storyboard); paintTitle(); applyQuality(); paintRating(); if (audioOn()) paintAudio(true); }
     try {
       const r = await YF.watch.relatedFor(id);
       if (vid !== id) return;
       picks = r.picks;
+      syncRatingFromYouTube(id, r.likeStatus);
       if (meta) {
         if (!meta.description && r.description) meta.description = r.description;
         if (r.channel) { meta.avatar = r.channel.avatar || null; meta.subs = r.channel.subs || ''; }
@@ -883,6 +930,7 @@
     if (hold) endHold();
     html.classList.remove('yf-cinema', 'yfc-controls', 'yfc-audio');
     audioFor = null;
+    audioManual = false;
     clearInterval(tickTimer);
     clearTimeout(hideTimer);
     tickTimer = null;
@@ -904,6 +952,7 @@
         html.classList.add('yf-cinema');
         build();
         paintQueue();
+        paintRating();
         window.addEventListener('keydown', onKey, true);
         tickTimer = setInterval(paint, 250);
         nudgeLayout();

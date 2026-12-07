@@ -79,10 +79,6 @@
       thumb.append(
         caption(v.title, left ? `${left} min left` : null),
         progressBar(v.progress || 0),
-        h('button', {
-          class: 'yf-x', title: 'Remove from Continue Watching', 'aria-label': 'Remove from Continue Watching',
-          onclick: (e) => { e.stopPropagation(); act().removeFromContinue(v, el); },
-        }, icon('close')),
       );
     } else {
       const sub = opts.meta
@@ -92,6 +88,7 @@
       if (v.progress && v.progress > 0.03) { thumb.classList.add('has-prog'); thumb.append(progressBar(v.progress)); }
     }
     thumb.addEventListener('click', () => act().play(v, { source: opts.source }));
+    if (!opts.noQuick) thumb.append(quickActions(v, el, kind));
     attachPop(el, thumb, v, opts);
     if (kind === 'top10') {
       const wrap = h('div', { class: 'yf-t10' }, h('div', { class: 'yf-t10-num', 'aria-hidden': 'true' }, String(opts.rank)), thumb);
@@ -102,18 +99,48 @@
     return el;
   }
 
+  // Small buttons on the artwork itself (top right), reachable before the hover
+  // card opens: Mark as watched, and Remove / Not interested.
+  function quickActions(v, el, kind) {
+    const cont = kind === 'continue';
+    const qa = h('div', { class: 'yf-qa' },
+      h('button', {
+        class: 'yf-qa-btn', title: 'Mark as watched', 'aria-label': 'Mark as watched',
+        onclick: (e) => { e.stopPropagation(); act().markWatched(v, el); },
+      }, icon('watched')),
+      h('button', {
+        class: 'yf-qa-btn', title: cont ? 'Remove from Continue Watching' : 'Not interested',
+        'aria-label': cont ? 'Remove from Continue Watching' : 'Not interested',
+        onclick: (e) => { e.stopPropagation(); if (cont) act().removeFromContinue(v, el); else act().notInterested(v); },
+      }, icon(cont ? 'close' : 'hide')));
+    // Pointing at these must never open the hover card on top of them.
+    qa.addEventListener('mouseenter', () => { el._noPop = true; clearTimeout(popTimer); popTimer = null; });
+    qa.addEventListener('mouseleave', () => { el._noPop = false; });
+    qa.addEventListener('click', (e) => e.stopPropagation());
+    return qa;
+  }
+
   // ---------------- hover preview card ----------------
+  // Opens after a deliberate pause (not on a pass-over), so the quick actions on
+  // the artwork stay reachable. Once one card is open, neighbours open faster.
+  const POP_DELAY = 900;
+  const POP_DELAY_WARM = 260;
   let popTimer = null;
   let pop = null;
   let popAnchor = null;
 
   function attachPop(tileEl, anchor, v, opts) {
-    tileEl.addEventListener('mouseenter', () => {
+    const arm = () => {
       clearTimeout(popTimer);
-      popTimer = setTimeout(() => showPop(anchor, v, opts), pop ? 120 : 480);
-    });
+      if (tileEl._noPop) return;
+      popTimer = setTimeout(() => { if (!tileEl._noPop && tileEl.matches(':hover')) showPop(anchor, v, opts); }, pop ? POP_DELAY_WARM : POP_DELAY);
+    };
+    tileEl.addEventListener('mouseenter', arm);
+    // Re-arm after leaving the quick actions (moving within the tile).
+    tileEl.addEventListener('mousemove', () => { if (!pop && !tileEl._noPop && !popTimer) arm(); });
     tileEl.addEventListener('mouseleave', (e) => {
       clearTimeout(popTimer);
+      popTimer = null;
       if (pop && e.relatedTarget && pop.contains(e.relatedTarget)) return;
       if (popAnchor === anchor) setTimeout(() => { if (pop && !pop.matches(':hover')) closePop(); }, 40);
     });
@@ -121,12 +148,14 @@
 
   function closePop() {
     clearTimeout(popTimer);
+    popTimer = null;
     if (pop) pop.remove();
     pop = null;
     popAnchor = null;
   }
 
   function showPop(anchor, v, opts) {
+    popTimer = null;
     if (!anchor.isConnected || !root() || root().hidden) return;
     closePop();
     const R = root();
@@ -153,7 +182,7 @@
     const card = h('div', { class: `yf-pop ${origin}`, style: { left: `${left}px`, top: `${top}px`, width: `${w}px` } },
       media,
       h('div', { class: 'yf-pop-info' },
-        actionsRow(v, { compact: true }),
+        actionsRow(v, { compact: true, kind: opts.kind, tileEl: anchor.closest('.yf-tile') }),
         metaLine(v),
         h('div', { class: 'yf-pop-title' }, v.title),
         h('div', { class: 'yf-pop-sub' },
@@ -204,9 +233,9 @@
     }
     return svg;
   }
-  function ratingControl(v) {
+  function ratingControl(v, { cls = 'yf-circ', onRate } = {}) {
     const S = YF.store;
-    const main = h('button', { class: 'yf-circ yf-rate-main', 'aria-haspopup': 'true' });
+    const main = h('button', { class: `${cls} yf-rate-main`, 'aria-haspopup': 'true' });
     const pill = h('div', { class: 'yf-rate-pill', role: 'group', 'aria-label': 'Rate this video' });
     const wrap = h('div', { class: 'yf-rate' }, main, pill);
     function paint() {
@@ -217,7 +246,12 @@
       main.title = r ? `Rated: ${r.label}` : 'Rate';
       pill.replaceChildren(...RATINGS.map((x) => {
         const b = h('button', { class: `yf-rate-opt${cur === x.value ? ' on' : ''}`, title: x.label, 'aria-label': x.label, 'aria-pressed': String(cur === x.value) }, x.icon(), h('span', { class: 'yf-rate-tip' }, x.label));
-        b.addEventListener('click', (e) => { e.stopPropagation(); act().rate(v, x.value); paint(); wrap.classList.remove('open'); });
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          act().rate(v, x.value, onRate ? { toast: onRate } : undefined);
+          paint();
+          wrap.classList.remove('open');
+        });
         return b;
       }));
     }
@@ -225,10 +259,27 @@
     wrap.addEventListener('mouseenter', () => wrap.classList.add('open'));
     wrap.addEventListener('mouseleave', () => wrap.classList.remove('open'));
     paint();
+    wrap._paint = paint;
     return wrap;
   }
 
-  function actionsRow(v, { compact, onInfo } = {}) {
+  // Three labelled thumbs side by side (pause screen and end of a video).
+  function rateButtons(v, { toast: say } = {}) {
+    const S = YF.store;
+    const wrap = h('div', { class: 'yf-rate-row', role: 'group', 'aria-label': 'Rate this video' });
+    function paint() {
+      const cur = S.feedbackOf(v.id);
+      wrap.replaceChildren(...RATINGS.map((x) => h('button', {
+        class: `yf-rate-big${cur === x.value ? ' on' : ''}`, title: x.label, 'aria-label': x.label, 'aria-pressed': String(cur === x.value),
+        onclick: (e) => { e.stopPropagation(); act().rate(v, x.value, say ? { toast: say } : undefined); paint(); },
+      }, h('span', { class: 'yf-rate-big-ic' }, x.icon()), h('span', { class: 'yf-rate-big-label' }, x.label))));
+    }
+    paint();
+    wrap._paint = paint;
+    return wrap;
+  }
+
+  function actionsRow(v, { compact, onInfo, kind, tileEl } = {}) {
     const S = YF.store;
     const listBtn = h('button', { class: `yf-circ${S.inMyList(v.id) ? ' on' : ''}`, title: 'Add to My List' }, icon(S.inMyList(v.id) ? 'check' : 'plus'));
     listBtn.addEventListener('click', (e) => {
@@ -242,6 +293,14 @@
       listBtn, ratingControl(v),
     ];
     if (compact) {
+      items.push(h('button', {
+        class: 'yf-circ', title: 'Mark as watched', 'aria-label': 'Mark as watched',
+        onclick: (e) => { e.stopPropagation(); act().markWatched(v, tileEl); },
+      }, icon('watched')));
+      items.push(h('button', {
+        class: 'yf-circ', title: kind === 'continue' ? 'Remove from Continue Watching' : 'Not interested',
+        onclick: (e) => { e.stopPropagation(); closePop(); if (kind === 'continue' && tileEl) act().removeFromContinue(v, tileEl); else act().notInterested(v); },
+      }, icon(kind === 'continue' ? 'close' : 'hide')));
       items.push(h('span', { class: 'yf-spacer' }));
       items.push(h('button', { class: 'yf-circ', title: 'More info', onclick: (e) => { e.stopPropagation(); (onInfo || act().openInfo)(v); } }, icon('more')));
     }
@@ -263,6 +322,7 @@
     const titleBits = [];
     if (spec.avatar) titleBits.push(h('img', { src: spec.avatar, alt: '' }));
     titleBits.push(h('span', null, spec.title));
+    if (spec.count) titleBits.push(h('span', { class: 'yf-row-count' }, spec.count));
     if (spec.channelId) {
       titleBits.push(h('a', { class: 'yf-more', onclick: () => act().openChannel(spec.channelId, spec.title) }, 'Explore All', icon('right')));
     }
@@ -633,6 +693,7 @@
   }
 
   YF.ui = {
+    ratingControl, rateButtons, RATINGS,
     perRow, relayout, tile, row, hero, grid, infiniteGrid, card, infoModal, tastePanel, openModal, closeModal,
     closePop, skeletonRows, toast, errorBox, stopPreviews, pausePreviews, metaLine, heroImg,
     get modalOpen() { return !!modal; },

@@ -29,6 +29,9 @@
   let lastPath = '';
   let back = null;
   let leaveTimer = null;
+  const MUSIC_TABS = new Set(['music', 'mdetail', 'mood', 'msearch']);
+  const SEARCH_TABS = new Set(['search', 'msearch']);
+  const isMusicTab = () => MUSIC_TABS.has(tab);
 
   const app = (YF.app = {
     root: null,
@@ -64,37 +67,46 @@
   }
 
   function buildNav() {
-    const tabs = [['home', 'Home'], ['subs', 'Subscriptions'], ['cont', 'Continue Watching'], ['music', 'Music']];
+    const tabs = [['home', 'Home'], ['subs', 'Subscriptions'], ['cont', 'Continue Watching'], ['liked', 'Liked'], ['music', 'Music']];
     const tabEls = tabs.map(([id, label]) => h('a', { class: 'yf-tab', href: '#', dataset: { tab: id }, onclick: (e) => { e.preventDefault(); show(id); } }, label));
     const input = h('input', { type: 'text', placeholder: 'Titles, channels, topics', 'aria-label': 'Search YouTube', spellcheck: 'false', autocomplete: 'off' });
     const box = h('div', { class: 'yf-search' },
       h('button', { 'aria-label': 'Search', onclick: () => { box.classList.add('open'); input.focus(); } }, icon('search')),
       input);
+    // On the Music tab the same box searches songs (and plays them audio-only).
+    const searchTab = () => (isMusicTab() ? 'msearch' : 'search');
     const run = U.debounce(() => {
       const q = input.value.trim();
-      if (q.length >= 2) show('search', q, { keepSearch: true });
-      else if (!q && tab === 'search') show(prevTab);
+      if (q.length >= 2) show(searchTab(), q, { keepSearch: true });
+      else if (!q && SEARCH_TABS.has(tab)) show(prevTab);
     }, 650);
     input.addEventListener('input', run);
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') { const q = input.value.trim(); if (q) show('search', q, { keepSearch: true }); }
-      if (e.key === 'Escape') { input.value = ''; input.blur(); box.classList.remove('open'); if (tab === 'search') show(prevTab); }
+      if (e.key === 'Enter') { const q = input.value.trim(); if (q) show(searchTab(), q, { keepSearch: true }); }
+      if (e.key === 'Escape') { input.value = ''; input.blur(); box.classList.remove('open'); if (SEARCH_TABS.has(tab)) show(prevTab); }
     });
+    app.setSearchHint = (music) => { input.placeholder = music ? 'Songs, albums, artists' : 'Titles, channels, topics'; };
     input.addEventListener('blur', () => { if (!input.value) box.classList.remove('open'); });
     app.focusSearch = () => { box.classList.add('open'); input.focus(); };
     app.clearSearch = () => { input.value = ''; box.classList.remove('open'); };
 
     const avatar = h('img', { class: 'yf-avatar', alt: '' });
     pickAvatar(avatar);
+    const accountsEl = h('div', { class: 'yf-menu-accounts' });
     const menu = h('div', { class: 'yf-menu' },
+      accountsEl,
+      h('button', { onclick: () => YF.profiles.picker() }, icon('people'), 'Switch profile'),
+      h('hr'),
       h('button', { onclick: () => YF.ui.tastePanel(app.getProfile()) }, icon('spark'), 'Your taste profile'),
       h('button', { onclick: () => YF.actions.refresh() }, icon('refresh'), 'Refresh recommendations'),
       h('hr'),
       h('button', { onclick: () => YF.actions.classic() }, icon('open'), 'Switch to classic YouTube'));
     const profile = h('div', { class: 'yf-profile', tabindex: '0', 'aria-label': 'Profile menu' }, avatar, icon('caret', 'yf-caret'), menu);
     let closeT;
-    profile.addEventListener('mouseenter', () => { clearTimeout(closeT); profile.classList.add('open'); });
+    const fillAccounts = () => YF.profiles.menuSection(accountsEl);
+    profile.addEventListener('mouseenter', () => { clearTimeout(closeT); profile.classList.add('open'); fillAccounts(); });
+    profile.addEventListener('focusin', fillAccounts);
     profile.addEventListener('mouseleave', () => { closeT = setTimeout(() => profile.classList.remove('open'), 250); });
     profile.addEventListener('click', (e) => {
       if (e.target.closest('.yf-menu')) profile.classList.remove('open');
@@ -129,20 +141,24 @@
     YF.ui.closePop();
     YF.ui.closeModal();
     YF.ui.stopPreviews();
-    if (name !== 'search') prevTab = name;
+    if (!SEARCH_TABS.has(name)) prevTab = name;
     if (!keepSearch && app.clearSearch) app.clearSearch();
     tab = name;
     tabArg = arg;
-    const navTab = name === 'mdetail' || name === 'mood' ? 'music' : name;
+    const navTab = MUSIC_TABS.has(name) ? 'music' : name;
     nav.querySelectorAll('.yf-tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === navTab));
+    root.dataset.tab = navTab;
+    if (app.setSearchHint) app.setSearchHint(navTab === 'music');
     const page = name === 'home' ? YF.pages.home()
       : name === 'subs' ? YF.pages.subs()
-        : name === 'cont' ? YF.pages.cont()
-          : name === 'music' ? YF.music.page()
-            : name === 'mdetail' ? YF.music.detailPage(arg)
-              : name === 'mood' ? YF.music.moodPage(arg)
-                : name === 'search' ? YF.pages.search(arg)
-                  : YF.pages.channel(arg);
+        : name === 'cont' ? YF.pages.cont(arg)
+          : name === 'liked' ? YF.pages.liked()
+            : name === 'music' ? YF.music.page()
+              : name === 'mdetail' ? YF.music.detailPage(arg)
+                : name === 'mood' ? YF.music.moodPage(arg)
+                  : name === 'msearch' ? YF.music.searchPage(arg)
+                    : name === 'search' ? YF.pages.search(arg)
+                      : YF.pages.channel(arg);
     main.replaceChildren(page);
     root.scrollTop = 0;
     nav.classList.remove('solid');
@@ -165,7 +181,7 @@
     else if (want && tab !== want && lastPath !== path) show(want);
     else if (wasHidden) {
       // Back from a video: make sure Continue Watching reflects it.
-      if (tab === 'cont') show('cont');
+      if (tab === 'cont' || tab === 'liked') show(tab, tabArg);
       else if (tab === 'home') YF.pages.refreshContinueRow(main);
     }
     YF.ui.relayout();
@@ -278,20 +294,47 @@
       YF.ui.toast(on ? 'Added to My List' : 'Removed from My List');
       return on;
     },
-    rate(v, value) {
+    // Thumbs down / up / love. Saved locally for recommendations and mirrored to
+    // your YouTube account (like, dislike or neither), so Liked videos stays in sync.
+    ratedThisSession: new Set(),
+    rate(v, value, { toast = YF.ui.toast } = {}) {
       const next = YF.store.feedbackOf(v.id) === value ? 0 : value;
+      YF.actions.ratedThisSession.add(v.id);
       YF.store.setFeedback(v, next);
       app.invalidate();
       if (next < 0) {
         YF.ui.closePop();
         removeTiles(`.yf-tile[data-id="${CSS.escape(v.id)}"]`);
-        YF.ui.toast('Got it. You\'ll see fewer videos like this.');
+        toast('Got it. You\'ll see fewer videos like this.');
       } else if (next === 2) {
-        YF.ui.toast('Love it! You\'ll see more like this up front.');
+        toast('Loved it! Added to your likes. More like this up front.');
       } else if (next > 0) {
-        YF.ui.toast('Thanks! Youflix will find more like this.');
+        toast('Liked. Youflix will find more like this.');
+      } else {
+        toast('Rating removed');
       }
+      const status = next > 0 ? 'like' : next < 0 ? 'dislike' : 'none';
+      YF.api.rate(v.id, status).then(() => YF.store.cacheDel('liked', 'core')).catch((e) => {
+        const msg = String((e && e.message) || e);
+        if (/signed out/.test(msg)) toast('Saved in Youflix. Sign in to YouTube to save it to your likes too.');
+        else toast('Saved in Youflix, but YouTube didn\'t take the like. Try again in a moment.');
+      });
       return next;
+    },
+    markWatched(v, el) {
+      YF.store.markWatched(v);
+      app.invalidate();
+      YF.ui.closePop();
+      removeTiles(`.yf-tile[data-id="${CSS.escape(v.id)}"]`);
+      if (el && el.isConnected) el.remove();
+      YF.ui.toast('Marked as watched');
+    },
+    notInterested(v) {
+      YF.store.dismiss(v.id);
+      app.invalidate();
+      YF.ui.closePop();
+      removeTiles(`.yf-tile[data-id="${CSS.escape(v.id)}"]`);
+      YF.ui.toast('Hidden. You won\'t see this video again.');
     },
     blockChannel(v) {
       const key = YF.engine.chKey(v);
@@ -304,8 +347,9 @@
     },
     removeFromContinue(v, el) {
       YF.store.hideFromContinue(v.id);
-      const rowEl = el.closest('.yf-row');
-      el.remove();
+      YF.ui.closePop();
+      const rowEl = el && el.closest('.yf-row');
+      if (el) el.remove();
       if (rowEl && !rowEl.querySelector('.yf-tile')) rowEl.remove();
       YF.ui.relayout();
       YF.ui.toast('Removed from Continue Watching');
@@ -335,7 +379,7 @@
     }
     YF.store.onChange((keys) => {
       if (keys.includes('settings')) { route(); YF.watch.refresh(); }
-      if (keys.some((k) => k === 'feedback' || k === 'blocked' || k === 'mylist')) app.invalidate();
+      if (keys.some((k) => k === 'feedback' || k === 'blocked' || k === 'mylist' || k === 'dismissed')) app.invalidate();
     });
     window.addEventListener('yt-navigate-finish', onMaybeNavigated);
     window.addEventListener('popstate', onMaybeNavigated);

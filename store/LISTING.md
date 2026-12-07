@@ -30,22 +30,29 @@ Youflix turns YouTube into a calm, cinematic place to watch and listen. No Short
 HOME, REIMAGINED
 • A big billboard for today's top pick, then rows built for you: Continue Watching, Top Picks, New from Your Subscriptions, Top 10 for You Today, Because You Watched…, topics you love, hidden gems and something new to explore
 • Hover any video for a preview card with a match score and the reason it was recommended
-• Thumbs up / down, My List, and "Don't recommend this channel" teach it what you like
+• Not for me / I like this / Love this!, My List, and "Don't recommend this channel" teach it what you like. Likes are saved to your YouTube account too
+• Mark as watched or Not interested, right on the thumbnail
 
-FOUR SIMPLE TABS
+FIVE SIMPLE TABS
 • Home: everything worth watching, from everywhere
-• Subscriptions: your channels, their newest videos, and your liked videos
-• Continue Watching: everything you started, on this computer and on your other devices, right where you left off
-• Music: charts for 70 countries, new releases, top artists, moods and genres
+• Subscriptions: your channels' newest videos, grouped by day, week, month or channel, with what you haven't watched yet
+• Continue Watching: everything you started, on this computer and on your other devices, right where you left off, plus your full history
+• Liked: every video you've liked
+• Music: a calm, minimal music app with charts for 70 countries, new releases, moods and genres, and song search
+
+PROFILES
+• "Who's watching?": switch between your YouTube channels and Google accounts like Netflix profiles
 
 A REAL CINEMA PLAYER
 • Full-window player with scrub previews, ±10 seconds, subtitles and speed
 • Pinch on your trackpad to change speed (0.25× to 16×), or press and hold for double speed
 • "Up next" countdown, a More Like This drawer, and "You're watching" when you pause
+• Rate the video when you pause or finish it
+• Audio only for any video
 • Details & comments are one click away
 
 MUSIC, AUDIO FIRST
-• Play any chart, album or playlist as a queue, or shuffle it
+• Play any chart, album, playlist or search result as a queue, or shuffle it
 • Listening mode shows cover art instead of the video, with your queue on screen
 
 NO SHORTS, NO CLUTTER

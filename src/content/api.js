@@ -366,7 +366,17 @@
     const descNode = deepFind(j, (k) => k === 'attributedDescriptionBodyText' || k === 'attributedDescription');
     const primary = deepFind(results, (k) => k === 'videoPrimaryInfoRenderer');
     const owner = deepFind(results, (k) => k === 'videoOwnerRenderer');
+    // Your current rating on YouTube: LIKE | DISLIKE | INDIFFERENT.
+    const likeEnt = deepFind(j.frameworkUpdates, (k) => k === 'likeStatusEntity');
+    let likeStatus = likeEnt && likeEnt.likeStatus;
+    if (!likeStatus) {
+      const tb = deepFind(results, (k) => k === 'segmentedLikeDislikeButtonViewModel');
+      const liked = tb && deepFind(tb.likeButtonViewModel, (k) => k === 'isToggled');
+      const disliked = tb && deepFind(tb.dislikeButtonViewModel, (k) => k === 'isToggled');
+      likeStatus = liked ? 'LIKE' : disliked ? 'DISLIKE' : tb ? 'INDIFFERENT' : null;
+    }
     return {
+      likeStatus: likeStatus || null,
       items: items.filter((v) => v.id !== videoId),
       continuation,
       description: (descNode && descNode.content) || '',
@@ -446,6 +456,72 @@
     return out;
   }
 
+  // Watch history, keeping YouTube's own day sections ("Today", "Yesterday", "Monday"...).
+  async function historySections(token) {
+    const j = await call('browse', token ? { continuation: token } : { browseId: 'FEhistory' });
+    const sections = [];
+    const conts = [];
+    (function collect(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 40) return;
+      if (Array.isArray(node)) return node.forEach((n) => collect(n, depth + 1));
+      for (const k in node) {
+        const val = node[k];
+        if (!val || typeof val !== 'object') continue;
+        if (k === 'itemSectionRenderer') {
+          const hdr = val.header && (val.header.itemSectionHeaderRenderer || val.header.sectionHeaderViewModel);
+          const title = (hdr && (U.txt(hdr.title) || U.txt(hdr.headline))) || '';
+          const { items } = extract(val.contents || []);
+          if (items.length) sections.push({ title, items });
+        } else if (k === 'continuationItemRenderer') {
+          const tok = deepFind(val, (kk) => kk === 'token');
+          if (typeof tok === 'string') conts.push(tok);
+        } else if (k !== 'frameworkUpdates' && k !== 'responseContext') collect(val, depth + 1);
+      }
+    })(j.contents || j.onResponseReceivedActions || j, 0);
+    return { sections, continuation: conts.length ? conts[conts.length - 1] : null };
+  }
+
+  // Rate a video on your YouTube account: 'like' | 'dislike' | 'none'.
+  const rate = (videoId, status) => bridge('rate', { videoId, status }, 10000);
+
+  // Accounts you can switch to: your channels (brand accounts) and every Google
+  // account signed in to this browser, as YouTube's own account switcher lists them.
+  async function accounts() {
+    const j = await call('account/accounts_list', {
+      requestType: 'ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER',
+      callCircumstance: 'SWITCHING_USERS_FULL',
+    });
+    const out = [];
+    let email = '';
+    (function collect(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 40) return;
+      if (Array.isArray(node)) return node.forEach((n) => collect(n, depth + 1));
+      for (const k in node) {
+        const val = node[k];
+        if (!val || typeof val !== 'object') continue;
+        if (k === 'accountItemSectionHeaderRenderer' || k === 'googleAccountHeaderRenderer') {
+          email = U.txt(val.title) || U.txt(val.email) || email;
+        } else if (k === 'accountItem' || k === 'accountItemRenderer') {
+          const tokens = deepFind(val.serviceEndpoint, (kk) => kk === 'supportedTokens') || [];
+          const signin = tokens.map((t) => t.accountSigninToken && t.accountSigninToken.signinUrl).find(Boolean) || '';
+          const pageId = tokens.map((t) => t.pageIdToken && t.pageIdToken.pageId).find(Boolean) || '';
+          out.push({
+            name: U.txt(val.accountName),
+            handle: U.txt(val.channelHandle) || U.txt(val.accountByline),
+            photo: bestThumb(val.accountPhoto && val.accountPhoto.thumbnails),
+            selected: !!val.isSelected,
+            disabled: !!val.isDisabled,
+            hasChannel: !!val.hasChannel,
+            email,
+            pageId,
+            signinUrl: signin,
+          });
+        } else collect(val, depth + 1);
+      }
+    })(j.actions || j, 0);
+    return out.filter((a) => a.name);
+  }
+
   // Category hubs stand in for the old Trending page.
   const HUBS = [
     { id: 'UC-9-kyTW8ZkZNDHQJ6FgpwQ', name: 'Music', words: ['music', 'song', 'songs', 'album', 'singer', 'rap', 'concert', 'guitar', 'piano', 'band', 'remix', 'cover'] },
@@ -492,6 +568,9 @@
     channel,
     subscriptions,
     hub,
+    historySections,
+    rate,
+    accounts,
     navigate: (url) => bridge('navigate', { url }, 5000),
     playerInfo: () => bridge('playerInfo', {}, 3000),
     home: (pages = 3) => feed('FEwhat_to_watch', pages),

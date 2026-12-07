@@ -4,20 +4,23 @@
 
 ![Youflix home](store/screenshots/screenshot-1.png)
 
-A Chrome extension that turns YouTube into a Netflix-style home: no Shorts, no clutter, three tabs, and a recommendation engine that runs on your own computer.
+A Chrome extension that turns YouTube into a Netflix-style home: no Shorts, no clutter, a handful of calm tabs, and a recommendation engine that runs on your own computer.
 
 | Tab | What's in it |
 | --- | --- |
 | **Home** | Big billboard with a muted preview, then rows: Continue Watching, Top Picks for You, New from Your Subscriptions, Top 10 for You Today, Because You Watched…, Fresh in *your topics*, category picks (Music, Gaming, News, Sports, Learning), Hidden Gems, Explore Something New. |
-| **Subscriptions** | Your channels as avatars (red dot = new uploads), Latest from Your Channels, Picked for You, Your Liked Videos, a row per favourite channel, then an endless "Everything New" grid. |
-| **Continue Watching** | Everything you stopped partway through, from this browser **and** your YouTube history on other devices, with progress bars and time left. Also My List, Watch Later and Watch It Again. |
-| **Music** | Spotify-style browsing of YouTube Music: a featured chart with the top 5, charts for Global or any of ~70 countries (Top 100, Daily, Trending 20, genre and language charts), Top Artists with rank movement, New Releases, New Music Videos, YouTube Music's own shelves, and Moods & Genres. Charts, albums and playlists open as track lists you can play or shuffle. |
+| **Subscriptions** | **Group by** For you, Day, Week, Month or Channel, each group with its count and how many you haven't watched, plus an **Unwatched only** switch and **Show older videos**. "For you" keeps the channel avatars (red dot = new uploads), Latest from Your Channels, Picked for You, a row per favourite channel and an endless "Everything New" grid. |
+| **Continue Watching** | **In progress:** everything you stopped partway through, from this browser **and** your YouTube history on other devices, with progress bars and time left; mark one as watched (✓✓) and it leaves the list. Also My List, Watch Later and Watch It Again. **History:** everything you've watched, in YouTube's own day sections, loading older days as you scroll. |
+| **Liked** | Your YouTube liked videos, newest first, with a **Loved** row on top. |
+| **Music** | A quiet, minimal music app over YouTube Music, in three sections. **Listen Now:** Recently Played, Quick Picks, New Releases and a couple of YouTube Music's own shelves. **Charts:** Top Songs, chart playlists and Top Artists for Global or ~70 countries. **Browse:** moods and genres. Search finds songs, albums and artists and plays songs audio-only. |
 
-Hover any video for the expanding preview card (match %, play, add to My List, rating, more info). Rate like Netflix: **Not for me**, **I like this** or **Love this!** ("Love" counts nearly twice as much). Press `/` to search; results show channel, upload time and views, with filters for upload date (last hour to this year), length and sort order.
+Hover any video for the expanding preview card (match %, play, add to My List, rating, mark as watched, not interested, more info); it waits a moment so a pass-over doesn't open it. The **✓✓ Mark as watched** and **⊘ Not interested** buttons also sit on every thumbnail. Rate like Netflix: **Not for me**, **I like this** or **Love this!** ("Love" counts nearly twice as much); ratings are saved to your YouTube account too (like, dislike or neither), so they show up in Liked. Press `/` to search; results show channel, upload time and views, with filters for upload date (last hour to this year), length and sort order.
+
+**Profiles:** the profile menu lists your YouTube channels and every Google account signed in to the browser; **Switch profile** opens a Netflix-style "Who's watching?" screen. Switching uses YouTube's own account switcher.
 
 ## Music
 
-Data comes from YouTube Music's own API (the same one music.youtube.com uses), called from youtube.com. Pick a chart country with the chips or **More countries**; Youflix remembers it. Songs play in the cinema player as a real queue: YouTube's own playlist for charts, albums and playlists, or an instant queue for Shuffle. While a song from Music plays, the top of the player shows **Playing from … · 3 of 100**, and the drawer button opens **Up Next** with the whole queue.
+Data comes from YouTube Music's own API (the same one music.youtube.com uses), called from youtube.com. Pick a chart country from the **Charts for** menu; Youflix remembers it. On the Music tab the search box searches YouTube Music, and songs play in listening mode (cover art, no video, 144p in the background to save data). Songs play in the cinema player as a real queue: YouTube's own playlist for charts, albums and playlists, or an instant queue for Shuffle. While a song from Music plays, the top of the player shows **Playing from … · 3 of 100**, and the drawer button opens **Up Next** with the whole queue.
 
 ## Cinema player
 
@@ -31,6 +34,8 @@ Videos open in a full-window, Netflix-style player. YouTube's own player still d
 - **Speed:** pinch out on the trackpad to speed up, pinch in to slow down, from 0.25× up to 16× (the browser's limit), shown in an on-screen indicator and a badge on the speed button. Press and hold the video to double the speed until you let go. `>` / `<` also work. Above 4× the browser may mute sound; if YouTube can't keep up with a very high speed, Youflix steps down instead of fighting it.
 - **Quality:** pick Auto, 4K, 1440p, 1080p, 720p, 480p, 360p, 240p or 144p (only what the video offers); the choice is remembered. Listening mode drops the hidden video to 144p to save data.
 - **Pause screen:** title, channel logo and subscribers, views, age and description.
+- **Rate this:** whenever a video is paused or finished, **Not for me / I like this / Love this!** appear above the controls (there's also a thumbs button in the control bar). Your existing YouTube like shows up there too.
+- **Audio only:** a button at the top of the player hides the video on any video (music from the Music tab starts that way).
 - Keys: Space/K play-pause, ←/→ or J/L 10 s, ↑/↓ volume, M mute, F full screen, C subtitles, Shift+N next, `>` / `<` speed
 
 Turn it off in the popup ("Cinema player") to keep YouTube's normal watch page.
@@ -79,7 +84,7 @@ Shorts everywhere (feeds, shelves, search, sidebar, the Shorts tab; `/shorts/` l
 
 ## Privacy
 
-- Data comes from YouTube's own internal API (`/youtubei/v1/browse|next|search|guide`), called from youtube.com with your existing session, the same way youtube.com does. The bridge only allows those four read-only endpoints.
+- Data comes from YouTube's own internal API (`/youtubei/v1/browse|next|search|guide|account/accounts_list`), called from youtube.com with your existing session, the same way youtube.com does. Those are read-only. The only write the bridge allows is your rating of a single video (`like/like`, `like/dislike`, `like/removelike`), when you click a rating.
 - Your profile, watch progress, My List and thumbs live in `chrome.storage.local`. Nothing is sent anywhere else.
 - Billboard previews use `youtube-nocookie.com`, so they don't end up in your watch history.
 
@@ -93,12 +98,13 @@ src/content/store.js    chrome.storage state + response cache
 src/content/api.js      bridge client + one parser for every YouTube renderer format
 src/content/engine.js   recommendation engine
 src/content/ui.js       tiles, rows, hover cards, billboard, modal, taste panel
-src/content/pages.js    Home / Subscriptions / Continue Watching / Search / Channel
+src/content/pages.js    Home / Subscriptions / Continue Watching + History / Liked / Search / Channel
 src/content/watch.js    progress tracking + More Like This on video pages
 src/content/app.js      routing, nav, on/off lifecycle, actions
 src/styles/youflix.css  all styles, scoped to html.yf-on / #yf-root
-src/content/music.js    Music tab: YouTube Music charts, releases, moods, albums, queue playback
+src/content/music.js    Music tab: Listen Now, Charts, Browse, song search, albums, queue playback
 src/content/cinema.js   Netflix-style player on /watch
+src/content/profiles.js "Who's watching?" profile switcher
 src/brand/              wordmark.svg, mark.svg (app icon), y.svg: one shared Y
 src/popup/              toolbar popup (on/off + settings)
 src/background.js       Alt+Shift+Y toggle, OFF badge
@@ -130,6 +136,7 @@ Brand: `src/brand/*.svg` are the source of truth. `python3 dev/render-icons.py` 
 - YouTube changes its internal formats often. The parser handles today's `lockupViewModel`, `videoRenderer`, `videoCardRenderer` and playlist formats; re-run `fetch-fixtures.sh` and the parser test when something looks off.
 - View counts and dates are parsed from English text. With YouTube set to another language, dates may show as unknown.
 - Desktop `www.youtube.com` only (not `m.youtube.com` or YouTube Music).
+- Your Youflix taste data (thumbs, progress, My List) lives in the browser and is shared by every profile you switch between; YouTube's own feeds, history and likes follow the profile.
 
 ## Contributing
 

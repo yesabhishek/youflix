@@ -2,7 +2,8 @@
 //
 // Content scripts live in an isolated world and can't see `window.ytcfg` or the
 // player object. This bridge exposes a tiny, read-only RPC over postMessage:
-//   innertube  -> POST /youtubei/v1/{browse|next|search|guide} as the signed-in user
+//   innertube  -> POST /youtubei/v1/{browse|next|search|guide|account/accounts_list} as the signed-in user
+//   rate       -> like / dislike / clear a video (the only write: one videoId, nothing else)
 //   navigate   -> YouTube's own SPA navigation (falls back to a normal page load)
 //   playerInfo -> metadata about the video in the main player
 (() => {
@@ -10,7 +11,9 @@
   window.__youflixBridge = true;
 
   const ORIGIN = location.origin;
-  const READ_ONLY_ENDPOINTS = new Set(['browse', 'next', 'search', 'guide']);
+  const READ_ONLY_ENDPOINTS = new Set(['browse', 'next', 'search', 'guide', 'account/accounts_list']);
+  // The one account write we allow: your rating of a single video.
+  const RATE_ENDPOINTS = { like: 'like/like', dislike: 'like/dislike', none: 'like/removelike' };
   // Alternate InnerTube clients the content script may ask for (same backend, same origin).
   const CLIENTS = {
     WEB_REMIX: { name: 'WEB_REMIX', id: 67, version: '1.20251110.01.00' }, // YouTube Music
@@ -57,8 +60,8 @@
     return out.join(' ');
   }
 
-  async function innertube(endpoint, body, clientName, anon) {
-    if (!READ_ONLY_ENDPOINTS.has(endpoint)) throw new Error(`endpoint not allowed: ${endpoint}`);
+  async function innertube(endpoint, body, clientName, anon, write = false) {
+    if (!READ_ONLY_ENDPOINTS.has(endpoint) && !write) throw new Error(`endpoint not allowed: ${endpoint}`);
     const c = await waitForConfig();
     let context = JSON.parse(JSON.stringify(c.get('INNERTUBE_CONTEXT')));
     const alt = clientName ? CLIENTS[clientName] : null;
@@ -205,6 +208,15 @@
         const c = await waitForConfig();
         const client = (c.get('INNERTUBE_CONTEXT') || {}).client || {};
         data = { gl: client.gl || '', hl: client.hl || '', loggedIn: !!c.get('LOGGED_IN') };
+      }
+      else if (op === 'rate') {
+        const ep = RATE_ENDPOINTS[args.status];
+        const videoId = String(args.videoId || '');
+        if (!ep || !/^[\w-]{11}$/.test(videoId)) throw new Error('bad rating');
+        const c = await waitForConfig();
+        if (!c.get('LOGGED_IN')) throw new Error('signed out');
+        await innertube(ep, { target: { videoId } }, null, false, true);
+        data = true;
       }
       else if (op === 'navigate') { navigate(args.url); data = true; }
       else if (op === 'playerInfo') data = playerInfo();
